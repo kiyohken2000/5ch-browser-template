@@ -399,7 +399,7 @@ export default function Home({ navigation }) {
         </Pressable>
       )
     },
-    [navigation, readMarkers, theme, titleFontSize],
+    [navigation, readMarkers, theme, titleFontSize, titleLines],
   )
 
   return (

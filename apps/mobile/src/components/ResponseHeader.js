@@ -41,9 +41,7 @@ export default function ResponseHeader({
   return (
     <View style={styles.wrap}>
       <View style={styles.line}>
-        <Text
-          style={[styles.no, { color: theme.resNo, fontSize: base }]}
-        >
+        <Text style={[styles.no, { color: theme.resNo, fontSize: base }]}>
           {row.no}
         </Text>
         {isNew ? (
@@ -149,9 +147,7 @@ export default function ResponseHeader({
                 ]}
               >
                 {idIcon(row.id)} ID:{row.id}
-                {idSeq && idSeq.count > 1
-                  ? `(${idSeq.seq}/${idSeq.count})`
-                  : ''}
+                {idSeq ? `(${idSeq.seq}/${idSeq.count})` : ''}
               </Text>
             </Pressable>
           ) : null}
