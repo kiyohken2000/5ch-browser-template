@@ -77,6 +77,17 @@ export default function DisplaySettings({ navigation }) {
           max={24}
           note="ホームと通知にも効きます"
         />
+        <SettingChoices
+          settingKey="threadTitleLines"
+          label="スレタイの行数"
+          hint="スレ一覧・ホーム・検索で、スレタイを何行まで出すか"
+          options={[
+            [1, '1行'],
+            [2, '2行'],
+            [3, '3行'],
+            [0, '全部'],
+          ]}
+        />
         <SettingStepper
           settingKey="boardListFontSize"
           label="板一覧の文字サイズ"

@@ -79,6 +79,8 @@ export const DEFAULTS = {
   newMarkStyle: DEFAULT_NEW_MARK_STYLE,
   /** その印の色（lib/newMark.js） */
   newMarkColor: DEFAULT_NEW_MARK_COLOR,
+  /** スレタイを何行まで出すか（スレ一覧・ホーム・検索）。0 は全部 */
+  threadTitleLines: 2,
   /** 板一覧の板名の文字サイズ（pt）。見出しはここから小さくする */
   boardListFontSize: 15,
   /** スレ一覧の並べ替えのボタンに出すモード */

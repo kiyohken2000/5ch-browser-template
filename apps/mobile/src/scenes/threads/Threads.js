@@ -124,6 +124,7 @@ export default function Threads({ route, navigation }) {
   )
   const markColor = useSelector((state) => state.settings.newMarkColor)
   const sortModesShown = useSelector((state) => state.settings.sortModesShown)
+  const titleLines = useSelector((state) => state.settings.threadTitleLines)
 
   const [threads, setThreads] = useState([])
   const [loading, setLoading] = useState(true)
@@ -695,7 +696,7 @@ export default function Threads({ route, navigation }) {
                     lineHeight: Math.round(titleFontSize * 1.34),
                   },
                 ]}
-                numberOfLines={2}
+                numberOfLines={titleLines}
               >
                 {newMark && newKeys.has(item.threadKey) ? (
                   <Text

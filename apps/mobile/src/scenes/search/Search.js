@@ -29,6 +29,7 @@ import { useEmberTheme } from 'theme/ember'
 export default function Search({ navigation }) {
   const theme = useEmberTheme()
   const ngFilters = useSelector(selectNgFilters)
+  const titleLines = useSelector((state) => state.settings.threadTitleLines)
   const ngWordsInThreadTitle = useSelector(
     (state) => state.settings.ngWordsInThreadTitle,
   )
@@ -217,7 +218,7 @@ export default function Search({ navigation }) {
             >
               <Text
                 style={[styles.title, { color: theme.text }]}
-                numberOfLines={2}
+                numberOfLines={titleLines}
               >
                 {item.title}
               </Text>

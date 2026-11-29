@@ -94,6 +94,7 @@ export default function Home({ navigation }) {
   const titleFontSize = useSelector(
     (state) => state.settings.threadTitleFontSize,
   )
+  const titleLines = useSelector((state) => state.settings.threadTitleLines)
   const favoritesUnreadFirst = useSelector(
     (state) => state.settings.favoritesUnreadFirst,
   )
@@ -365,7 +366,7 @@ export default function Home({ navigation }) {
                   lineHeight: Math.round(titleFontSize * 1.34),
                 },
               ]}
-              numberOfLines={2}
+              numberOfLines={titleLines}
             >
               {item.title || '(無題)'}
             </Text>

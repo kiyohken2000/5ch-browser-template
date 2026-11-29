@@ -2,7 +2,7 @@
  * レスの見出し。本文リストとシートで同じものを使う。
  *
  * 色と項目はデスクトップ版に揃える（番号 / 名前 / ワッチョイ / メール / ▼N、日付 / ID / BE）。
- * 画面が狭いので、名前は折り返し、ID は 2 行目の右に寄せる。
+ * 画面が狭いので、名前は折り返し、ID と BE は 2 行目の右に寄せる（入らなければ 3 行目の右）。
  */
 
 import { highlightStyle, matchColor, splitHighlights } from 'lib/highlights'
@@ -190,11 +190,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     columnGap: 8,
   },
+  // ID と BE は折り返さず横 1 列に並べる。日付の横に入らなければ、まとめて次の行の
+  // 右端へ回る。枠の中で折り返すと、枠の幅が 1 行ぶんのまま残って右端に寄らず、
+  // 上下に積んだ ID と BE のタップの判定も重なってしまう
   right: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
+    flexShrink: 1,
     alignItems: 'baseline',
-    columnGap: 6,
+    columnGap: 12,
     marginLeft: 'auto',
   },
   no: { fontWeight: '700' },
