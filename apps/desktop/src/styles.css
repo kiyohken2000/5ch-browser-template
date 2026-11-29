@@ -8794,6 +8794,119 @@ a.imgur-album-more {
   min-height: 0;
 }
 
+/* ヘッダ〜ボタン列の箱。浮かせているとき・固定していても欄が狭いときは素通りさせ、
+   中身を .compose-window の flex に直接並べる (今までどおりの縦積み)。 */
+.compose-main {
+  display: contents;
+}
+
+/* 固定時は欄の幅を container として測り、十分広ければ本文を左、名前・メール・
+   ボタン類を右の列に置く 2 列のグリッドにする。本文の外に横長の段を作らないので、
+   同じ高さでも本文に使える量が増える。狭いとき (3 ペイン表示でレス欄が細いなど) は
+   右の列が本文を削りすぎるので、上の縦積みのままにする。 */
+.compose-window.compose-docked {
+  container: compose-dock / inline-size;
+}
+
+@container compose-dock (min-width: 520px) {
+  .compose-window.compose-docked .compose-main {
+    display: grid;
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) 224px;
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas:
+      "body head"
+      "body fields"
+      "body actions"
+      "preview preview";
+  }
+
+  .compose-window.compose-docked .compose-header {
+    grid-area: head;
+    border-left: 1px solid var(--line);
+  }
+
+  .compose-window.compose-docked .compose-grid {
+    grid-area: fields;
+    border-left: 1px solid var(--line);
+    padding: 4px 6px;
+    gap: 4px 6px;
+  }
+
+  /* 224px の列では名前とメールが 1 行ずつになり、sage はメールの行の右に付く。
+     flex-basis を 0 にしないと入力欄の既定幅 (size=20 相当) が基準になり、sage が
+     メールの行に収まらず 1 行増える。 */
+  .compose-window.compose-docked .compose-grid > label {
+    flex: 1 1 0;
+    min-width: 120px;
+  }
+
+  .compose-window.compose-docked .compose-grid > label.check {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  /* 右の列は高さ 160〜200px に収めたいので、入力欄とボタンを 1 段ずつ薄くする。 */
+  .compose-window.compose-docked .compose-grid > label > input:not([type="checkbox"]) {
+    padding: 2px 4px;
+  }
+
+  .compose-window.compose-docked .compose-actions button:not(.compose-submit-btn) {
+    padding: 2px 6px;
+  }
+
+  .compose-window.compose-docked .compose-body {
+    grid-area: body;
+    width: auto;
+    height: auto;
+    margin: 4px 6px;
+  }
+
+  .compose-window.compose-docked .compose-preview {
+    grid-area: preview;
+  }
+
+  /* ボタン類は右の列の下に寄せ、一番下に送信ボタンを列の幅いっぱいに置く。 */
+  .compose-window.compose-docked .compose-actions {
+    grid-area: actions;
+    border-left: 1px solid var(--line);
+    align-content: flex-end;
+    gap: 4px;
+    padding: 4px 6px 6px;
+  }
+
+  /* 1 行目: 文字数・クリア・絵文字・画像。2 行目: AI チェック・接続診断。
+     3 行目: 送信。AI チェックは flex-basis を 60% にして 1 行目に入れさせない。 */
+  .compose-window.compose-docked .compose-meta {
+    flex: 1 1 auto;
+    margin-right: 0;
+  }
+
+  /* 「AI チェック (モデル未有効)」などは列の幅を超えるので、残りの幅で切る。
+     理由の全文は title に出る。 */
+  .compose-window.compose-docked .compose-ai-check-btn {
+    order: 1;
+    flex: 1 1 60%;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    justify-content: flex-start;
+  }
+
+  .compose-window.compose-docked .compose-diag-btn {
+    order: 1;
+  }
+
+  .compose-window.compose-docked .compose-submit-btn {
+    order: 2;
+    flex: 1 0 100%;
+    padding: 8px 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+}
+
 /* ヘッダの固定トグルが押されている状態。.compose-header-icon の background/color が
    後勝ちで .active-toggle を消してしまうので、ここで詳細度を上げて塗り直す。 */
 .compose-header-icon.active-toggle {

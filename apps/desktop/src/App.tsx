@@ -574,10 +574,10 @@ const SPLITTER_PX = 6;
 // 横幅用の MIN_*_PANE_PX は軸が違って使えない。ヘッダ 1 行と項目が 2〜3 行
 // 見える程度にして、残り (レス本文) にも同じだけ残す。
 const MIN_NARROW_PANE_PX = 72;
-// 本文の下に固定した書き込み欄の高さ (px)。最小値はヘッダ・名前欄・本文・ボタン列が
-// 一通り収まる高さ。
-const MIN_COMPOSE_DOCK_PX = 200;
-const DEFAULT_COMPOSE_DOCK_PX = 260;
+// 本文の下に固定した書き込み欄の高さ (px)。固定時は名前欄やボタン類を本文の右の列に
+// 置くので、最小値はその右の列が一通り収まる高さ。
+const MIN_COMPOSE_DOCK_PX = 160;
+const DEFAULT_COMPOSE_DOCK_PX = 200;
 const DEFAULT_BOARD_PANE_PX = 220;
 const DEFAULT_THREAD_PANE_PX = 420;
 const DEFAULT_RESPONSE_TOP_RATIO = 42;
@@ -13456,6 +13456,10 @@ export default function App() {
         ...(composeSize ? { width: composeSize.w, height: composeSize.h } : {}),
       }}
   >
+    {/* ヘッダ〜ボタン列をまとめる箱。浮かせているときは display: contents で素通りさせ、
+        今までどおり縦に積む。固定しているときはこれを 2 列のグリッドにして、本文を左に、
+        名前・メール・ボタン類を右の列に寄せる (本文の外に段を作らず、レス欄を狭めない)。 */}
+    <div className="compose-main">
     <header
       className="compose-header"
       onPointerDown={(e) => {
@@ -13463,7 +13467,10 @@ export default function App() {
         if (e.button !== 0) return;
         if ((e.target as HTMLElement).closest("button")) return;
         e.preventDefault();
-        const rect = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+        // ヘッダの親は .compose-main (display: contents で箱を持たない) なので、窓そのものを測る。
+        const win = e.currentTarget.closest(".compose-window");
+        if (!win) return;
+        const rect = win.getBoundingClientRect();
         composeDragRef.current = {
           startX: e.clientX,
           startY: e.clientY,
@@ -13566,8 +13573,8 @@ export default function App() {
         className={emojiPickerTarget === "compose" ? "active-toggle" : ""}
       ><Smile size={14} /></button>
       <button onClick={() => setUploadPanelOpen((v) => { if (v) setUploadResults([]); return !v; })} title="画像アップロード"><Upload size={14} /></button>
-      <button onClick={probePostFlowTraceFromCompose} disabled={composeSubmitting}>{composeSubmitting ? "送信中..." : `送信 (${composeSubmitKey === "shift" ? "Shift" : "Ctrl"}+Enter)`}</button>
-      <button onClick={async () => {
+      <button className="compose-submit-btn" onClick={probePostFlowTraceFromCompose} disabled={composeSubmitting}>{composeSubmitting ? "送信中..." : `送信 (${composeSubmitKey === "shift" ? "Shift" : "Ctrl"}+Enter)`}</button>
+      <button className="compose-diag-btn" onClick={async () => {
         setComposeResult({ ok: false, message: "診断中..." });
         try {
           const r = await invoke<string>("debug_post_connectivity", { threadUrl: threadTabs[activeTabIndex]?.threadUrl ?? threadUrl });
@@ -13576,6 +13583,7 @@ export default function App() {
           setComposeResult({ ok: false, message: `診断エラー: ${String(e)}` });
         }
       }} style={{ fontSize: "0.85em" }}>接続診断</button>
+    </div>
     </div>
     {translationEnabled && isTranslationModelInstalled() && (
       <div className="compose-actions compose-actions-secondary">
@@ -18663,7 +18671,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>228項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>229項目</span></div>
               </fieldset>
               </>)}
             </div>

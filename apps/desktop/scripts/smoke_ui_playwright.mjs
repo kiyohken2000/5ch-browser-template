@@ -3556,6 +3556,31 @@ try {
     `docked compose header should stay slim, got ${dockedHeaderHeight}px`,
   );
 
+  // 固定時、欄が広ければ本文を左、名前・メール・ボタン類を右の列に置き、本文の外に段を
+  // 作らない。狭ければ今までどおり縦に積む。欄の幅 (container) で切り替わるので、
+  // 欄の幅を直接決めて両方を測る。
+  const measureDockedLayout = (width) => page.$eval(".compose-window.compose-docked", (el, w) => {
+    el.style.width = `${w}px`;
+    const r = (sel) => el.querySelector(sel).getBoundingClientRect();
+    const win = el.getBoundingClientRect();
+    const body = r(".compose-body");
+    const submit = r(".compose-submit-btn");
+    const name = r(".compose-grid input");
+    const header = r(".compose-header");
+    return { winTop: win.top, winBottom: win.bottom, winHeight: win.height, body: { left: body.left, right: body.right, top: body.top, bottom: body.bottom, height: body.height }, submit: { left: submit.left, width: submit.width, top: submit.top, bottom: submit.bottom }, nameLeft: name.left, headerLeft: header.left };
+  }, width);
+  const wide = await measureDockedLayout(800);
+  assert(wide.submit.left >= wide.body.right, `docked compose (wide) should put the submit button right of the body: ${JSON.stringify(wide)}`);
+  assert(wide.nameLeft >= wide.body.right && wide.headerLeft >= wide.body.right, `docked compose (wide) should move name/header to the right column: ${JSON.stringify(wide)}`);
+  assert(wide.body.top - wide.winTop <= 8, `docked compose (wide) body should start at the top: ${JSON.stringify(wide)}`);
+  assert(wide.body.height >= wide.winHeight - 16, `docked compose (wide) body should use the full height: ${JSON.stringify(wide)}`);
+  assert(wide.submit.width >= 180, `docked compose (wide) submit button should span the side column, got ${wide.submit.width}px`);
+  const narrow = await measureDockedLayout(460);
+  assert(narrow.submit.top >= narrow.body.bottom, `docked compose (narrow) should stack actions below the body: ${JSON.stringify(narrow)}`);
+  assert(narrow.body.top >= narrow.winTop + 30, `docked compose (narrow) should keep header/fields above the body: ${JSON.stringify(narrow)}`);
+  await page.$eval(".compose-window.compose-docked", (el) => { el.style.width = ""; });
+  console.log("smoke-ui: docked compose side column ok");
+
   await page.click('.compose-header button[title="書き込み欄を閉じる"]');
   await new Promise((r) => setTimeout(r, 100));
   // 既定 (浮かせる) に戻してから先へ進む
