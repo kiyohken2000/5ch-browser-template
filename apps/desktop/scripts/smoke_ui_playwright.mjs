@@ -178,6 +178,18 @@ try {
   assert(copyBodyBtn, "response menu should have 本文をコピー button");
   const ngNameBtn = await page.$('.response-menu button:has-text("NG名前に追加")');
   assert(ngNameBtn, "response menu should have NG名前に追加 button");
+  // 他の端末から書いたレスを手で「自分のレス」にする。付けたら [自分] が出て、
+  // メニューは「外す」に変わる。外すと元に戻る (後の検査に履歴を残さない)。
+  await page.click('.response-menu button:has-text("自分のレスとしてマーク")');
+  await page.waitForSelector(".my-post-label", { timeout: 2000 });
+  await page.click(".response-no", { button: "left" });
+  const unmarkBtn = await page.$('.response-menu button:has-text("自分のレスから外す")');
+  assert(unmarkBtn, "response menu should offer 自分のレスから外す on a marked response");
+  await unmarkBtn.click();
+  await new Promise((r) => setTimeout(r, 100));
+  assert(!(await page.$(".my-post-label")), "unmarking should remove the [自分] label");
+  console.log("smoke-ui: manual my-post mark ok");
+  await page.click(".response-no", { button: "left" });
   // close menu
   await page.evaluate(() => {
     document.querySelector(".shell")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -830,6 +842,55 @@ try {
   await page.click(".ng-remove");
   await page.selectOption(".ng-panel-add .ng-mode-select", "hide");
   console.log("smoke-ui: ng abone mode ok");
+
+  // 登録時の既定の動作: 選ぶと追加欄の選択もそれに合わせ、選択欄を通らない登録
+  // (文字を選んで N) もその動作で入る。H は同じ選択をハイライトのワードに足す。
+  await page.selectOption(".ng-default-mode-select", "abone");
+  assert(
+    (await page.$eval(".ng-panel-add .ng-mode-select", (el) => el.value)) === "abone",
+    "changing the NG default mode should also set the add-row mode",
+  );
+  await page.selectOption(".ng-panel-add .ng-mode-select", "hide");
+  const selectInResponse4 = () => page.evaluate(() => {
+    document.activeElement?.blur();
+    const body = document.querySelector('.response-scroll .response-block[data-response-no="4"] .response-body');
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = (n.textContent ?? "").indexOf("参考");
+      if (i < 0) continue;
+      const range = document.createRange();
+      range.setStart(n, i);
+      range.setEnd(n, i + 2);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return sel.toString();
+    }
+    return "";
+  });
+  assert((await selectInResponse4()) === "参考", "should select 参考 in >>4");
+  await page.keyboard.press("n");
+  await new Promise((r) => setTimeout(r, 150));
+  const selNgRow = await page.$$eval(".ng-list li", (els) =>
+    els.map((el) => ({ val: el.querySelector(".ng-val")?.textContent ?? "", mode: el.querySelector(".ng-mode-label")?.textContent ?? "" }))
+      .find((r) => r.val === "参考") ?? null);
+  assert(selNgRow && selNgRow.mode === "あぼーん", `N with a selection should add an NG word in the default mode, got ${JSON.stringify(selNgRow)}`);
+  assert(!(await page.evaluate(() => window.getSelection()?.toString())), "N should clear the selection after adding");
+  await page.$$eval(".ng-list li", (els) => {
+    els.find((el) => el.querySelector(".ng-val")?.textContent === "参考")?.querySelector(".ng-remove")?.click();
+  });
+  await page.selectOption(".ng-default-mode-select", "hide");
+  assert((await selectInResponse4()) === "参考", "should select 参考 in >>4 again");
+  await page.keyboard.press("h");
+  await new Promise((r) => setTimeout(r, 150));
+  await page.click(".ng-panel-tabs button:has-text('ハイライト')");
+  const hlHas = await page.$$eval(".ng-list li .ng-val", (els) => els.some((el) => el.textContent === "参考"));
+  assert(hlHas, "H with a selection should add a highlight word");
+  await page.$$eval(".ng-list li", (els) => {
+    els.find((el) => el.querySelector(".ng-val")?.textContent === "参考")?.querySelector(".ng-remove")?.click();
+  });
+  await page.click(".ng-panel-tabs button:has-text('NG (非表示')");
+  console.log("smoke-ui: ng selection keys and default mode ok");
 
   // 正規表現 NG の件数プレビュー: 入力中に今のスレで何件に一致するかを出す
   const regexPreviewText = async () =>
@@ -1597,7 +1658,7 @@ try {
   assert(kbds >= 10, `shortcuts should list at least 10 keys, got ${kbds}`);
   // 誤爆しやすいショートカット (ダブルクリック引用 / R / F / G / A / ←→ / Delete) だけチェックボックスで ON/OFF できる
   const toggles = await page.$$eval(".shortcut-row .shortcut-toggle", (els) => els.length);
-  assert(toggles === 7, `shortcuts panel should have 7 toggles, got ${toggles}`);
+  assert(toggles === 9, `shortcuts panel should have 9 toggles, got ${toggles}`);
   for (const key of ["F / Shift+F", "G (文字を選択中)"]) {
     const row = await page.$(`.shortcut-row:has(kbd:text-is("${key}"))`);
     assert(row && (await row.$(".shortcut-toggle")), `${key} shortcut should be listed with a toggle`);
@@ -3575,6 +3636,30 @@ try {
   assert(wide.body.top - wide.winTop <= 8, `docked compose (wide) body should start at the top: ${JSON.stringify(wide)}`);
   assert(wide.body.height >= wide.winHeight - 16, `docked compose (wide) body should use the full height: ${JSON.stringify(wide)}`);
   assert(wide.submit.width >= 180, `docked compose (wide) submit button should span the side column, got ${wide.submit.width}px`);
+  // 結果の欄 (書き込み後の一言・失敗の理由・接続診断) は本文の枠に重ね、欄の高さを
+  // 使わない。長い結果でも送信ボタンが欄の外へ押し出されないこと、× で閉じること。
+  await page.click(".compose-window.compose-docked .compose-diag-btn");
+  await page.waitForSelector(".compose-window.compose-docked .compose-result", { timeout: 2000 });
+  const withResult = await page.$eval(".compose-window.compose-docked", (el) => {
+    const res = el.querySelector(".compose-result");
+    res.lastChild.textContent = "長い診断結果の行 ".repeat(30) + "末尾".repeat(1);
+    res.lastChild.textContent = res.lastChild.textContent.replaceAll(" ", String.fromCharCode(10));
+    res.style.whiteSpace = "pre-wrap";
+    const r = (sel) => el.querySelector(sel).getBoundingClientRect();
+    const win = el.getBoundingClientRect();
+    const body = r(".compose-body");
+    const result = r(".compose-result");
+    const submit = r(".compose-submit-btn");
+    return { winTop: win.top, winBottom: win.bottom, winHeight: win.height, bodyHeight: body.height, bodyLeft: body.left, bodyRight: body.right, resultLeft: result.left, resultRight: result.right, resultTop: result.top, resultBottom: result.bottom, submitBottom: submit.bottom };
+  });
+  assert(withResult.submitBottom <= withResult.winBottom + 1, `docked compose result should not push the submit button out: ${JSON.stringify(withResult)}`);
+  assert(withResult.resultLeft >= withResult.bodyLeft - 8 && withResult.resultRight <= withResult.bodyRight + 8, `docked compose result should sit over the body, not the side column: ${JSON.stringify(withResult)}`);
+  assert(withResult.resultTop >= withResult.winTop && withResult.resultBottom <= withResult.winBottom + 1, `docked compose result should stay inside the panel: ${JSON.stringify(withResult)}`);
+  assert(withResult.bodyHeight >= withResult.winHeight - 16, `docked compose result should not shrink the body: ${JSON.stringify(withResult)}`);
+  await page.click(".compose-window.compose-docked .compose-result-close");
+  await new Promise((r) => setTimeout(r, 100));
+  assert(!(await page.$(".compose-window .compose-result")), "compose result should close from its × button");
+  console.log("smoke-ui: docked compose result overlay ok");
   const narrow = await measureDockedLayout(460);
   assert(narrow.submit.top >= narrow.body.bottom, `docked compose (narrow) should stack actions below the body: ${JSON.stringify(narrow)}`);
   assert(narrow.body.top >= narrow.winTop + 30, `docked compose (narrow) should keep header/fields above the body: ${JSON.stringify(narrow)}`);

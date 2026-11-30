@@ -2141,6 +2141,26 @@ pre {
   color: #5a1e1e;
 }
 
+/* 結果を閉じる ×。認証ボタンと同じく、箱は明色のままなので色は箱から継ぐ。
+   ガラスの button 指定 (クラス 4 + 要素 1) を上回るよう .shell.glass 側も書く。 */
+.shell .compose-result.compose-result-ok button.compose-result-close,
+.shell .compose-result.compose-result-err button.compose-result-close,
+.shell.glass .compose-result button.compose-result-close,
+.shell.glass.dark .compose-result button.compose-result-close {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  margin: -2px -4px 0 6px;
+  padding: 1px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  cursor: pointer;
+}
+
 /* --- Emoji picker floating window --- */
 
 .emoji-picker-window {
@@ -8865,6 +8885,18 @@ a.imgur-album-more {
 
   .compose-window.compose-docked .compose-preview {
     grid-area: preview;
+  }
+
+  /* 書き込みの結果は本文の枠の下端に重ねる。行を足すと欄の高さを使い、高さを
+     詰めているときに右の列の送信ボタンが押し出されて見えなくなる。 */
+  .compose-window.compose-docked .compose-result {
+    grid-area: body;
+    align-self: end;
+    z-index: 1;
+    margin: 0 10px 8px;
+    max-height: calc(100% - 16px);
+    overflow-y: auto;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
   }
 
   /* ボタン類は右の列の下に寄せ、一番下に送信ボタンを列の幅いっぱいに置く。 */

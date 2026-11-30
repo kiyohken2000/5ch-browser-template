@@ -361,6 +361,14 @@ type FavoritesData = { boards: FavoriteBoard[]; threads: FavoriteThread[] };
 //  本文は backfillMyPostBodies がスレキャッシュから埋め直す)。
 type MyPostEntry = { no: number; at: number; title: string; body: string };
 type MyPostsMap = Record<string, MyPostEntry[]>;
+// レスの日付欄 ("2026/11/30(月) 04:33:24.94" など) から投稿日時を取る。読めなければ null。
+function parseResponsePostedAt(time: string): number | null {
+  const m = /(\d{4})\/(\d{1,2})\/(\d{1,2})\D+?(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(time);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] ?? 0));
+  const t = d.getTime();
+  return Number.isFinite(t) ? t : null;
+}
 // 保存する本文の上限。5ch の 1 レスに収まらない長さまでは要らないが、
 // 改行ごと残したいので行数ぶんの余裕は取る。
 const MY_POST_BODY_MAX_LEN = 2000;
@@ -576,6 +584,7 @@ const SPLITTER_PX = 6;
 const MIN_NARROW_PANE_PX = 72;
 // 本文の下に固定した書き込み欄の高さ (px)。固定時は名前欄やボタン類を本文の右の列に
 // 置くので、最小値はその右の列が一通り収まる高さ。
+const COMPOSE_RESULT_TRANSIENT_MS = 4000;
 const MIN_COMPOSE_DOCK_PX = 160;
 const DEFAULT_COMPOSE_DOCK_PX = 200;
 const DEFAULT_BOARD_PANE_PX = 220;
@@ -673,8 +682,8 @@ const DEFAULT_GESTURE_BINDINGS: Record<string, GestureActionId> = {
 };
 // ON/OFF を切り替えられるショートカット。修飾キー無しで発火して通常操作 (単語選択のダブルクリックなど)
 // と衝突しうるものだけを対象にする。Ctrl 系は誤爆しにくいので固定。
-type ToggleableShortcutId = "dblclick-quote" | "key-r-quote" | "key-f-search" | "key-g-websearch" | "key-a-autoscroll" | "key-arrow-refs" | "key-delete-back";
-const TOGGLEABLE_SHORTCUT_IDS: ToggleableShortcutId[] = ["dblclick-quote", "key-r-quote", "key-f-search", "key-g-websearch", "key-a-autoscroll", "key-arrow-refs", "key-delete-back"];
+type ToggleableShortcutId = "dblclick-quote" | "key-r-quote" | "key-f-search" | "key-g-websearch" | "key-n-ng" | "key-h-highlight" | "key-a-autoscroll" | "key-arrow-refs" | "key-delete-back";
+const TOGGLEABLE_SHORTCUT_IDS: ToggleableShortcutId[] = ["dblclick-quote", "key-r-quote", "key-f-search", "key-g-websearch", "key-n-ng", "key-h-highlight", "key-a-autoscroll", "key-arrow-refs", "key-delete-back"];
 // レス行のダブルクリックに割り当てる動作。既定は従来どおり引用して書き込み。
 type DblClickAction = "quote" | "read-marker";
 const DBL_CLICK_ACTIONS: DblClickAction[] = ["quote", "read-marker"];
@@ -787,6 +796,12 @@ const NG_ID_EXPIRE_DAYS_KEY = "desktop.ngIdExpireDays.v1";
 // 以前はあぼーん固定だったので、既定値はあぼーんのまま互換を保つ。
 const NG_CHAIN_REPLIES_KEY = "desktop.ngChainReplies.v1";
 const NG_CHAIN_REPLIES_MODE_KEY = "desktop.ngChainRepliesMode.v1";
+// NG を登録するときの既定の動作。NG パネルの選択欄の初期値で、レス番号メニューや
+// 選択中の N キーなど、選択欄を通らない登録もこれで登録する。
+const NG_DEFAULT_MODE_KEY = "desktop.ngDefaultMode.v1";
+// 選択中の N / H キーで登録する文字列の上限。うっかり段落ごと選んだまま押したときに
+// 長い NG ワードが入らないようにする。
+const SELECTION_REGISTER_MAX_LEN = 100;
 // スレ内で N レス以上書いた ID を自動 NG にする閾値 (0 = 無効) と、そのモード。
 // 5ch の ID は日替わりなので NG リストには入れず、開いているスレの中だけで効かせる。
 const NG_ID_POST_COUNT_KEY = "desktop.ngIdPostCount.v1";
@@ -900,6 +915,7 @@ const UI_JSON_SETTINGS_FIELDS: Record<string, string> = {
   ngIdExpireDays: NG_ID_EXPIRE_DAYS_KEY,
   ngChainReplies: NG_CHAIN_REPLIES_KEY,
   ngChainRepliesMode: NG_CHAIN_REPLIES_MODE_KEY,
+  ngDefaultMode: NG_DEFAULT_MODE_KEY,
   ngIdPostCount: NG_ID_POST_COUNT_KEY,
   ngWordsInThreadList: NG_WORDS_IN_THREAD_LIST_KEY,
   ngIdPostCountMode: NG_ID_POST_COUNT_MODE_KEY,
@@ -1603,6 +1619,28 @@ const normalizeBoardUrlKey = (url: string): string => {
     return url.trim().toLowerCase();
   }
 };
+// スレ立ての成功画面からスレの URL が取れなかったときの予備。読み直した一覧から、
+// 同じスレタイで送信の少し前以降に立ったスレ (キー = 立った時刻の UNIX 秒) を探し、
+// いちばん新しいものを返す。PC の時計のずれを見込んで幅を持たせる。
+const NEW_THREAD_KEY_SLACK_SEC = 600;
+// subject.txt に新しいスレが載るまで少し掛かることがあるので、見つからなければ 1 回だけ待って読み直す。
+const NEW_THREAD_RETRY_MS = 3000;
+function findCreatedThread(rows: ThreadListItem[], subject: string, submittedAtSec: number): ThreadListItem | null {
+  const norm = (v: string) => decodeHtmlEntities(v).replace(/\s+/g, " ").trim();
+  const want = norm(subject);
+  if (!want) return null;
+  let best: ThreadListItem | null = null;
+  for (const r of rows) {
+    const key = Number(r.threadKey);
+    if (!Number.isFinite(key) || key < submittedAtSec - NEW_THREAD_KEY_SLACK_SEC) continue;
+    // 板によっては末尾に印が付くので、前方一致も許す (時刻で絞っているので取り違えにくい)。
+    const title = norm(r.title);
+    if (title !== want && !title.startsWith(want)) continue;
+    if (!best || key > Number(best.threadKey)) best = r;
+  }
+  return best;
+}
+
 const getThreadKeyFromThreadUrl = (url: string): string => {
   const parsed = parseThreadPath(url);
   if (parsed) return parsed.key;
@@ -3284,7 +3322,17 @@ export default function App() {
   const [composeBody, setComposeBody] = useState("");
   const [composePreview, setComposePreview] = useState(false);
   // authUrl があるときは、そこを開くボタンを結果の下に出す (kenmo.org の書き込み認証)
-  const [composeResult, setComposeResult] = useState<{ ok: boolean; message: string; authUrl?: string } | null>(null);
+  // transient は書き込み成功の一言。読み終えたら要らないので数秒で消す
+  // (残すと固定表示で欄の高さを食い、送信ボタンを押し出していた)。失敗や診断の結果は消さない。
+  const [composeResult, setComposeResult] = useState<{ ok: boolean; message: string; authUrl?: string; transient?: boolean } | null>(null);
+  useEffect(() => {
+    if (!composeResult?.transient) return;
+    const shown = composeResult;
+    const timer = window.setTimeout(() => {
+      setComposeResult((cur) => (cur === shown ? null : cur));
+    }, COMPOSE_RESULT_TRANSIENT_MS);
+    return () => window.clearTimeout(timer);
+  }, [composeResult]);
   const [composeSubmitting, setComposeSubmitting] = useState(false);
   const [showNewThreadDialog, setShowNewThreadDialog] = useState(false);
   const [newThreadSubject, setNewThreadSubject] = useState("");
@@ -3649,7 +3697,19 @@ export default function App() {
   const [youtubeContextMenu, setYoutubeContextMenu] = useState<{ x: number; y: number; url: string } | null>(null);
   const youtubeContextMenuRef = useRef<HTMLDivElement>(null);
   const [ngImagePanelOpen, setNgImagePanelOpen] = useState(false);
-  const [ngAddMode, setNgAddMode] = useState<NgMode>("hide");
+  const [ngDefaultMode, setNgDefaultMode] = useState<NgMode>(() => {
+    try {
+      const v = localStorage.getItem(NG_DEFAULT_MODE_KEY);
+      return v === "abone" || v === "hide-images" ? v : "hide";
+    } catch {
+      return "hide";
+    }
+  });
+  useEffect(() => {
+    saveUiSetting(NG_DEFAULT_MODE_KEY, ngDefaultMode);
+  }, [ngDefaultMode]);
+  // NG パネルの選択欄。1 件ごとに変えられ、開き直すと既定の動作から始まる。
+  const [ngAddMode, setNgAddMode] = useState<NgMode>(ngDefaultMode);
   const [threadNgOpen, setThreadNgOpen] = useState(false);
   const [threadNgInput, setThreadNgInput] = useState("");
   const [threadCategories, setThreadCategories] = useState<ThreadCategory[]>(() => {
@@ -5091,6 +5151,14 @@ export default function App() {
     setStatus(`added highlight ${type}: ${trimmed}`);
   };
 
+  // 選択中の N / H キー用。キー操作の useEffect は NG・ハイライトの一覧を依存に
+  // 持たないので、古い一覧に足して保存しないよう、毎回の描画で最新の関数を写す。
+  const selectionRegisterRef = useRef<(kind: "ng" | "highlight", word: string) => void>(() => {});
+  selectionRegisterRef.current = (kind, word) => {
+    if (kind === "ng") addNgEntry("words", word);
+    else addHighlightEntry("words", word);
+  };
+
   const removeHighlightEntry = (type: "words" | "ids" | "names", value: string) => {
     void persistHighlightFilters({ ...highlightFilters, [type]: highlightFilters[type].filter((e) => hlVal(e) !== value) });
     setStatus(`removed highlight ${type}: ${value}`);
@@ -5199,7 +5267,7 @@ export default function App() {
     }
     const entry: string | NgEntry = type === "thread_words"
       ? trimmed
-      : { value: trimmed, mode: mode ?? ngAddMode, ...(match === "exact" ? { match: "exact" } : {}), addedAt: Date.now() };
+      : { value: trimmed, mode: mode ?? ngDefaultMode, ...(match === "exact" ? { match: "exact" } : {}), addedAt: Date.now() };
     void persistNgFilters({ ...ngFilters, [type]: [...ngFilters[type], entry] });
     setStatus(`added NG ${type}: ${trimmed}`);
   };
@@ -6251,17 +6319,18 @@ export default function App() {
 
   // keepFilter: 起動時の板復元のように「板のスレ一覧は裏で読み込むが、表示中の
   // スレ一覧フィルタは維持したい」場合に立てる。
-  const fetchThreadListFromCurrent = async (targetThreadUrl?: string, opts?: { keepFilter?: boolean }) => {
+  // 取れた一覧を返す (スレ立て後に立ったスレを探すのに使う)。取れなければ null。
+  const fetchThreadListFromCurrent = async (targetThreadUrl?: string, opts?: { keepFilter?: boolean }): Promise<ThreadListItem[] | null> => {
     if (!opts?.keepFilter) setShowFavoritesOnly(false);
     // 引数なしは「スレ一覧を更新」(ボタン / Ctrl+Shift+R / メニュー)。threadUrl は
     // 開いているスレの URL なので、お気に入りなどから別の板のスレを開いていると、
     // 表示中の一覧ではなくそのスレの板を取り直してしまう。一覧を取ったときの URL を優先する。
     const url = (targetThreadUrl ?? (fetchedThreadsBoardUrlRef.current || threadUrl)).trim();
-    if (!url) return;
+    if (!url) return null;
     if (!isTauriRuntime()) {
       setThreadListProbe("web preview mode: thread fetch requires tauri runtime");
       setStatus("thread fetch unavailable in web preview");
-      return;
+      return null;
     }
     setThreadListProbe("running...");
     setShowCachedOnly(false);
@@ -6294,10 +6363,12 @@ export default function App() {
       if (threadListScrollRef.current) threadListScrollRef.current.scrollTop = 0;
       setThreadListProbe(`ok rows=${rows.length}`);
       setStatus(`threads loaded: ${rows.length}`);
+      return rows;
     } catch (error) {
       const msg = String(error);
       setThreadListProbe(`error: ${msg}`);
       setStatus(`thread load error: ${msg}`);
+      return null;
     }
   };
 
@@ -7169,7 +7240,9 @@ export default function App() {
         });
         setPostHistory((prev) => [{ time: new Date().toLocaleTimeString(), threadUrl: postTargetUrl, body: composeBody.slice(0, 100), ok: false }, ...prev].slice(0, 50));
       } else if (r.submitSummary) {
-        setComposeResult({ ok: true, message: `Post submitted: ${r.submitSummary}` });
+        // 送信の内訳 (status=200 error=false ...) は利用者に要らない。内訳は上の
+        // postFlowTraceProbe に残っている。
+        setComposeResult({ ok: true, message: "書き込みました", transient: true });
         finishSendPad(true);
         if (typingComboEnabled) {
           emitComboBanner("SHIPPED!!", "shipped");
@@ -7488,6 +7561,7 @@ export default function App() {
     setNewThreadResult(null);
     if (typingComboEnabled) showSendPad();
     const boardUrl = getBoardUrlFromThreadUrl(threadUrl);
+    const submittedAtSec = Math.floor(Date.now() / 1000);
     try {
       const r = await invoke<{ status: number; containsError: boolean; bodyPreview: string; threadUrl: string | null }>("create_thread_command", {
         boardUrl,
@@ -7523,17 +7597,31 @@ export default function App() {
           });
         }
         const newUrl = r.threadUrl;
+        const sentSubject = newThreadSubject;
         setNewThreadSubject("");
         setNewThreadBody("");
         setTimeout(() => {
           setShowNewThreadDialog(false);
           setNewThreadResult(null);
           if (newUrl) {
-            openThreadInTab(newUrl, newThreadSubject);
+            openThreadInTab(newUrl, sentSubject);
             void fetchThreadListFromCurrent(boardUrl);
-          } else {
-            void fetchThreadListFromCurrent(boardUrl);
+            return;
           }
+          // 成功画面にスレへのリンクが無い (板へ戻るリンクだけの) ときは、読み直した
+          // 一覧から同じスレタイのスレを探して開く。
+          void (async () => {
+            let found = findCreatedThread((await fetchThreadListFromCurrent(boardUrl)) ?? [], sentSubject, submittedAtSec);
+            if (!found) {
+              await new Promise((resolve) => window.setTimeout(resolve, NEW_THREAD_RETRY_MS));
+              found = findCreatedThread((await fetchThreadListFromCurrent(boardUrl)) ?? [], sentSubject, submittedAtSec);
+            }
+            if (found) {
+              openThreadInTab(found.threadUrl, found.title);
+            } else {
+              setStatus("スレは立ちましたが、自動で開けませんでした。スレ一覧から開いてください");
+            }
+          })();
         }, 1500);
       }
     } catch (error) {
@@ -8914,6 +9002,24 @@ export default function App() {
     }, 15000);
   };
 
+  // 手動で自分のレスにする。他の端末 (モバイル版など) から書いたレスは自動の照合に
+  // 掛からないので、その分を後から足すための経路。日時はレスの投稿日時を使う
+  // (書き込み履歴の並びが「印を付けた時刻」にならないように)。
+  const addMyPostManually = (threadUrl: string, resp: { id: number; time: string; text: string }, title: string) => {
+    const entry: MyPostEntry = {
+      no: resp.id,
+      at: parseResponsePostedAt(resp.time) ?? Date.now(),
+      title,
+      body: responseHtmlToPlainText(resp.text).trim().slice(0, MY_POST_BODY_MAX_LEN),
+    };
+    setMyPosts((prev) => {
+      const list = prev[threadUrl] ?? [];
+      const next = { ...prev, [threadUrl]: [...list.filter((e) => e.no !== entry.no), entry] };
+      saveUiJson(MY_POSTS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
   const removeMyPost = (threadUrl: string, no: number) => {
     setMyPosts((prev) => {
       const list = prev[threadUrl];
@@ -10169,7 +10275,7 @@ export default function App() {
     if (action === "add-ng-body") {
       const plainText = responseHtmlToPlainText(resp.text).trim();
       if (plainText) {
-        addNgEntry("words", plainText, "hide", "exact");
+        addNgEntry("words", plainText, undefined, "exact");
       } else {
         setStatus(`本文が空です #${id}`);
       }
@@ -10647,6 +10753,23 @@ export default function App() {
         } else {
           appendComposeQuote(`>>${selectedResponse}`);
         }
+        return;
+      }
+      // 文字を選んだ状態の N / H。選んだ文字列を NG ワード (既定の動作) / ハイライトの
+      // ワードに足す。選んでいない素の N / H は何もせず素通しする。
+      if ((e.key.toLowerCase() === "n" || e.key.toLowerCase() === "h") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        const kind = e.key.toLowerCase() === "n" ? "ng" : "highlight";
+        if (isShortcutDisabled(kind === "ng" ? "key-n-ng" : "key-h-highlight")) return;
+        const selection = window.getSelection();
+        const word = (selection?.toString() ?? "").replace(/\s+/g, " ").trim();
+        if (!word) return;
+        e.preventDefault();
+        if (word.length > SELECTION_REGISTER_MAX_LEN) {
+          setStatus(`選択が長すぎます (${SELECTION_REGISTER_MAX_LEN}文字まで)`);
+          return;
+        }
+        selection?.removeAllRanges();
+        selectionRegisterRef.current(kind, word);
         return;
       }
       // 文字を選んだ状態の F / G。右クリックメニューは WebView 標準のまま触らず、
@@ -13584,6 +13707,31 @@ export default function App() {
         }
       }} style={{ fontSize: "0.85em" }}>接続診断</button>
     </div>
+    {/* 結果の欄は .compose-main の中に置く。固定表示で 2 列のときは本文の枠の下端に
+        重ねて出し (CSS の grid-area: body)、欄の高さを使わない。 */}
+    {composeResult && (
+      <div className={`compose-result ${composeResult.ok ? "compose-result-ok" : "compose-result-err"}`} role="status">
+        <button
+          className="compose-result-close"
+          onClick={() => setComposeResult(null)}
+          title="閉じる"
+          aria-label="結果を閉じる"
+        ><X size={12} /></button>
+        {composeResult.transient ? composeResult.message : `${composeResult.ok ? "OK" : "NG"}: ${composeResult.message}`}
+        {composeResult.authUrl && (
+          <button
+            className="compose-auth-btn"
+            onClick={() => {
+              const url = composeResult.authUrl!;
+              void invoke("open_external_url", { url }).catch(() => window.open(url, "_blank"));
+            }}
+            title={composeResult.authUrl}
+          >
+            ブラウザで認証を開く
+          </button>
+        )}
+      </div>
+    )}
     </div>
     {translationEnabled && isTranslationModelInstalled() && (
       <div className="compose-actions compose-actions-secondary">
@@ -13729,23 +13877,6 @@ export default function App() {
               </div>
             ))}
           </div>
-        )}
-      </div>
-    )}
-    {composeResult && (
-      <div className={`compose-result ${composeResult.ok ? "compose-result-ok" : "compose-result-err"}`}>
-        {composeResult.ok ? "OK" : "NG"}: {composeResult.message}
-        {composeResult.authUrl && (
-          <button
-            className="compose-auth-btn"
-            onClick={() => {
-              const url = composeResult.authUrl!;
-              void invoke("open_external_url", { url }).catch(() => window.open(url, "_blank"));
-            }}
-            title={composeResult.authUrl}
-          >
-            ブラウザで認証を開く
-          </button>
         )}
       </div>
     )}
@@ -16481,7 +16612,7 @@ export default function App() {
               onChange={(e) => setNgInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
-                  addNgEntry(ngInputType, ngInput);
+                  addNgEntry(ngInputType, ngInput, ngAddMode);
                   setNgInput("");
                 }
               }}
@@ -16492,7 +16623,7 @@ export default function App() {
               <option value="hide-images">画像NG</option>
               <option value="abone">あぼーん</option>
             </select>
-            <button onClick={() => { addNgEntry(ngInputType, ngInput); setNgInput(""); }}>追加</button>
+            <button onClick={() => { addNgEntry(ngInputType, ngInput, ngAddMode); setNgInput(""); }}>追加</button>
             <button className={ngBulkOpen ? "active-toggle" : ""} onClick={() => setNgBulkOpen(v => !v)}>一括</button>
             {isTauriRuntime() && aiStatus?.activeModelId && (
               <button
@@ -16569,6 +16700,25 @@ export default function App() {
             </div>
           )}
           <div className="ng-panel-options">
+            <label
+              className="ng-default-mode-setting"
+              title="NG を登録するときの既定の動作です。上の選択欄はこの値から始まり、レス番号メニュー (NGIDに追加・本文をNGに追加など) や、文字を選んで N キーで登録したときもこの動作になります。"
+            >
+              登録時の既定
+              <select
+                className="ng-mode-select ng-default-mode-select"
+                value={ngDefaultMode}
+                onChange={(e) => {
+                  const mode = e.target.value as NgMode;
+                  setNgDefaultMode(mode);
+                  setNgAddMode(mode);
+                }}
+              >
+                <option value="hide">非表示</option>
+                <option value="hide-images">画像NG</option>
+                <option value="abone">あぼーん</option>
+              </select>
+            </label>
             <label
               className="ng-chain-setting"
               title="非表示・あぼーんになったレスへ安価 (>>N) を打ったレスも NG にします。返信の返信にも波及します。>>1 への安価と範囲アンカー (>>1-100) は対象外です。"
@@ -17252,6 +17402,23 @@ export default function App() {
               setResponseMenu(null);
             }}>ここまで読んだに設定</button>
           )}
+          {myPostNos.has(responseMenu.responseId) ? (
+            <button className="response-menu-my-post" onClick={() => {
+              removeMyPost(activeThreadUrl, responseMenu.responseId);
+              setStatus(`自分のレスから外しました: #${responseMenu.responseId}`);
+              setResponseMenu(null);
+            }}>自分のレスから外す</button>
+          ) : (
+            <button className="response-menu-my-post" onClick={() => {
+              const resp = responseItems.find((r) => r.id === responseMenu.responseId);
+              if (resp && activeThreadUrl) {
+                const title = threadTabs.find((t) => t.threadUrl === activeThreadUrl)?.title ?? activeThreadUrl;
+                addMyPostManually(activeThreadUrl, resp, title);
+                setStatus(`自分のレスとしてマークしました: #${responseMenu.responseId}`);
+              }
+              setResponseMenu(null);
+            }} title="他の端末から書いたレスなどを、自分のレスとして扱う">自分のレスとしてマーク</button>
+          )}
           <button onClick={() => void runResponseAction("copy-body")}>本文をコピー</button>
           <button onClick={() => void runResponseAction("copy-full")}>レス全体をコピー</button>
           <button onClick={() => void runResponseAction("copy-url")}>レスURLをコピー</button>
@@ -17905,6 +18072,8 @@ export default function App() {
                 ["R", "選択レスを引用して書き込み", "key-r-quote"],
                 ["F / Shift+F", "選択した文字でジャンプ検索 / 検索中は F で次の一致へ (Shift+F で前へ)", "key-f-search"],
                 ["G (文字を選択中)", "選択した文字を Google で検索 (ブラウザで開く)", "key-g-websearch"],
+                ["N (文字を選択中)", "選択した文字を NG ワードに追加 (NG パネルの「登録時の既定」の動作で登録)", "key-n-ng"],
+                ["H (文字を選択中)", "選択した文字をハイライトのワードに追加", "key-h-highlight"],
                 ["A", "オートスクロールのオン/オフ", "key-a-autoscroll"],
                 ["←/→", "← 選択レスが参照しているレス / → 選択レスを参照しているレス をポップアップ", "key-arrow-refs"],
                 ["Backspace / Delete", "スレ一覧に戻る (設定「マウスの戻るボタン / Backspace・Delete キーでスレ一覧に戻る」が有効なとき)", "key-delete-back"],
@@ -18671,7 +18840,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>229項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>232項目</span></div>
               </fieldset>
               </>)}
             </div>
