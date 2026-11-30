@@ -4445,6 +4445,9 @@ export default function App() {
   const [composeSize, setComposeSize] = useState<{ w: number; h: number } | null>(null);
   // 書き込み欄をレス本文の下に固定するか。オフ (既定) なら従来どおり浮かせる。
   const [composeDocked, setComposeDocked] = useState(false);
+  // 固定表示のとき、起動後に最初にスレが開いた時点で書き込み欄を開いておく (既定 OFF)
+  const [composeOpenOnStartup, setComposeOpenOnStartup] = useState(false);
+  const composeStartupOpenPendingRef = useRef(false);
   const [composeDockPx, setComposeDockPx] = useState(DEFAULT_COMPOSE_DOCK_PX);
   const composeDragRef = useRef<{ startX: number; startY: number; startPosX: number; startPosY: number } | null>(null);
   const composeResizeRef = useRef<{ startX: number; startY: number; startW: number; startH: number; startPosX: number; startPosY: number; edge: string } | null>(null);
@@ -10149,6 +10152,18 @@ export default function App() {
     }
   };
 
+  // 「起動時に書き込み欄を開いておく」: 起動後に最初にスレのタブが開いた時点で一度だけ開く。
+  // 途中で固定を外したら取りやめる (浮かせる窓は起動直後に重なると邪魔なので開かない)。
+  const startupComposeThreadUrl = threadTabs[activeTabIndex]?.threadUrl ?? "";
+  useEffect(() => {
+    if (!composeStartupOpenPendingRef.current) return;
+    if (!composeDocked) { composeStartupOpenPendingRef.current = false; return; }
+    if (!startupComposeThreadUrl) return;
+    composeStartupOpenPendingRef.current = false;
+    if (!composeOpen) openCompose();
+    // openCompose は毎描画で作り直されるので依存に入れない (起動後一度だけの判定)
+  }, [startupComposeThreadUrl, composeDocked, composeOpen]);
+
   const resetNewThreadLayout = () => {
     setNewThreadDialogPos(null);
     setNewThreadDialogSize({ ...NEW_THREAD_DEFAULT_SIZE });
@@ -10922,6 +10937,7 @@ export default function App() {
           composeSize?: { w: number; h: number };
           composePos?: { x: number; y: number };
           composeDocked?: boolean;
+          composeOpenOnStartup?: boolean;
           composeDockPx?: number;
           tabRows?: number;
           threadColVisible?: Record<string, boolean>;
@@ -11045,6 +11061,10 @@ export default function App() {
         }
         if (typeof parsed.threadAgeColorEnabled === "boolean") setThreadAgeColorEnabled(parsed.threadAgeColorEnabled);
         if (typeof parsed.composeDocked === "boolean") setComposeDocked(parsed.composeDocked);
+        if (typeof parsed.composeOpenOnStartup === "boolean") {
+          setComposeOpenOnStartup(parsed.composeOpenOnStartup);
+          composeStartupOpenPendingRef.current = parsed.composeOpenOnStartup && parsed.composeDocked === true;
+        }
         if (typeof parsed.composeDockPx === "number") setComposeDockPx(Math.max(MIN_COMPOSE_DOCK_PX, parsed.composeDockPx));
         if (typeof parsed.tabRows === "number") setTabRows(clamp(Math.round(parsed.tabRows), MIN_TAB_ROWS, MAX_TAB_ROWS));
         if (parsed.composeSize && typeof parsed.composeSize.w === "number" && typeof parsed.composeSize.h === "number") setComposeSize(parsed.composeSize);
@@ -12215,6 +12235,7 @@ export default function App() {
       composeSize: composeSize ?? undefined,
       composePos: composePos ?? undefined,
       composeDocked,
+      composeOpenOnStartup,
       composeDockPx,
       tabRows,
       threadColVisible,
@@ -12238,7 +12259,7 @@ export default function App() {
       layoutPrefsPendingRef.current = payload;
       flushLayoutPrefs();
     }
-  }, [layoutPrefsLoaded, boardPanePx, threadPanePx, responseTopRatio, narrowBoardPanePx, narrowThreadPanePx, paneLayoutMode, boardPaneHidden, threadPaneHidden, responsePaneHidden, threadPaneAutoToggle, threadPaneBackRestore, boardsFontSize, threadsFontSize, responsesFontSize, tabFontSize, darkMode, glassMode, glassLite, glassUltraLite, fontFamily, textThicken, threadColWidths, showBoardButtons, favBoardButtonEnabled, toolBarVisible, responseNavBarVisible, statusBarVisible, tabBarVisible, keepSortOnRefresh, composeSubmitKey, typingConfettiEnabled, typingComboEnabled, imageSizeLimit, hoverPreviewEnabled, idPopupEnabled, idColorEnabled, responseHoverHighlightEnabled, selectedBoard, hoverPreviewDelay, hoverPreviewFitEnabled, hotResponseThreshold, hotResponseRedEnabled, thumbSize, thumbMaskEnabled, thumbMaskStrength, thumbMaskForceOnStart, youtubeThumbsEnabled, thumbAutoLoadEnabled, restoreSession, openAtReadMarker, autoRefreshInterval, alwaysOnTop, mouseGestureEnabled, gestureBindings, threadAgeColorEnabled, disabledShortcuts, dblClickAction, composeSize, composePos, composeDocked, composeDockPx, tabRows, threadColVisible, threadColOrder, responseBodyBottomPad, collapseLongEnabled, collapseLongLines, collapseLongChars, collapsePreviewChars, responseMetaInline, showResponseMail, titleClickRefresh, autoScrollSpeed, autoScrollToSelected, jumpToNewOnRefresh, wheelRowScrollEnabled, wheelScrollRows]);
+  }, [layoutPrefsLoaded, boardPanePx, threadPanePx, responseTopRatio, narrowBoardPanePx, narrowThreadPanePx, paneLayoutMode, boardPaneHidden, threadPaneHidden, responsePaneHidden, threadPaneAutoToggle, threadPaneBackRestore, boardsFontSize, threadsFontSize, responsesFontSize, tabFontSize, darkMode, glassMode, glassLite, glassUltraLite, fontFamily, textThicken, threadColWidths, showBoardButtons, favBoardButtonEnabled, toolBarVisible, responseNavBarVisible, statusBarVisible, tabBarVisible, keepSortOnRefresh, composeSubmitKey, typingConfettiEnabled, typingComboEnabled, imageSizeLimit, hoverPreviewEnabled, idPopupEnabled, idColorEnabled, responseHoverHighlightEnabled, selectedBoard, hoverPreviewDelay, hoverPreviewFitEnabled, hotResponseThreshold, hotResponseRedEnabled, thumbSize, thumbMaskEnabled, thumbMaskStrength, thumbMaskForceOnStart, youtubeThumbsEnabled, thumbAutoLoadEnabled, restoreSession, openAtReadMarker, autoRefreshInterval, alwaysOnTop, mouseGestureEnabled, gestureBindings, threadAgeColorEnabled, disabledShortcuts, dblClickAction, composeSize, composePos, composeDocked, composeOpenOnStartup, composeDockPx, tabRows, threadColVisible, threadColOrder, responseBodyBottomPad, collapseLongEnabled, collapseLongLines, collapseLongChars, collapsePreviewChars, responseMetaInline, showResponseMail, titleClickRefresh, autoScrollSpeed, autoScrollToSelected, jumpToNewOnRefresh, wheelRowScrollEnabled, wheelScrollRows]);
 
   useEffect(() => {
     if (!typingConfettiEnabled && !typingComboEnabled) return;
@@ -18351,6 +18372,11 @@ export default function App() {
                   <input type="checkbox" checked={composeDocked} onChange={(e) => { setComposeDocked(e.target.checked); if (e.target.checked) setResponsePaneHidden(false); }} />
                   <span title="オフのときは書き込み欄を独立した窓として浮かせます">書き込み欄をレス本文の下に固定</span>
                 </label>
+                <label className="settings-row">
+                  <input type="checkbox" checked={composeOpenOnStartup} disabled={!composeDocked} onChange={(e) => setComposeOpenOnStartup(e.target.checked)} />
+                  <span>起動時に書き込み欄を開いておく</span>
+                  <span className="settings-hint">固定しているときだけ。起動後に最初にスレを開いたときに開きます</span>
+                </label>
               </fieldset>
               <fieldset>
                 <legend>ウィンドウ・操作</legend>
@@ -18840,7 +18866,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>232項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>233項目</span></div>
               </fieldset>
               </>)}
             </div>

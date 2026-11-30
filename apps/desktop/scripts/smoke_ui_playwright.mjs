@@ -3490,6 +3490,26 @@ try {
     }
   });
   assert(composeDockPref === true, `compose docking should persist, got ${composeDockPref}`);
+  const startupOpenBox = page
+    .locator(".settings-body label.settings-row", { hasText: "起動時に書き込み欄を開いておく" })
+    .locator('input[type="checkbox"]');
+  assert(await startupOpenBox.isEnabled(), "startup-open toggle should be enabled while docked");
+  assert(!(await startupOpenBox.isChecked()), "startup-open should default to off");
+  await startupOpenBox.check();
+  await new Promise((r) => setTimeout(r, 150));
+  const startupOpenPref = await page.evaluate(() => {
+    try {
+      return JSON.parse(localStorage.getItem("desktop.layoutPrefs.v1") || "{}").composeOpenOnStartup;
+    } catch {
+      return undefined;
+    }
+  });
+  assert(startupOpenPref === true, `startup-open should persist, got ${startupOpenPref}`);
+  await startupOpenBox.uncheck();
+  await composeDockToggle.uncheck();
+  await new Promise((r) => setTimeout(r, 100));
+  assert(await startupOpenBox.isDisabled(), "startup-open toggle should be disabled while floating");
+  await composeDockToggle.check();
   console.log("smoke-ui: compose dock setting ok");
 
   // マウスの戻るボタン / Backspace・Delete キーでスレ一覧に戻る設定 (既定 OFF、自動開閉が ON のときだけ触れる)
@@ -7279,6 +7299,35 @@ try {
     await stackPage.close();
   }
   console.log("smoke-ui: tab list stays above the thread body ok");
+
+  // 「起動時に書き込み欄を開いておく」: 固定表示でタブが復元されると起動時に開く。
+  // 浮かせる表示や設定 OFF では開かない。
+  for (const [prefs, expectOpen] of [
+    [{ composeDocked: true, composeOpenOnStartup: true }, true],
+    [{ composeDocked: false, composeOpenOnStartup: true }, false],
+    [{ composeDocked: true }, false],
+  ]) {
+    const startPage = await context.newPage();
+    await startPage.addInitScript(([t, p]) => {
+      localStorage.setItem("desktop.threadTabs.v1", t);
+      localStorage.setItem("desktop.uiJsonMigrated.v1", "1");
+      localStorage.setItem("desktop.layoutPrefs.v1", JSON.stringify({ restoreSession: true, ...p }));
+    }, [manyTabs, prefs]);
+    await startPage.goto(targetUrl, { waitUntil: "load" });
+    await startPage.waitForSelector(".row-splitter");
+    await new Promise((r) => setTimeout(r, 800));
+    const opened = await startPage.evaluate(() => !!document.querySelector(".compose-window"));
+    assert(opened === expectOpen, `compose open on startup should be ${expectOpen} for ${JSON.stringify(prefs)}, got ${opened}`);
+    if (expectOpen) {
+      // 閉じたら同じセッション中に勝手に開き直さない
+      await startPage.click('.compose-window button[title="書き込み欄を閉じる"]');
+      await new Promise((r) => setTimeout(r, 200));
+      const reopened = await startPage.evaluate(() => !!document.querySelector(".compose-window"));
+      assert(!reopened, "compose should stay closed after the user closes it");
+    }
+    await startPage.close();
+  }
+  console.log("smoke-ui: compose open on startup ok");
 
   // 「最近読んだスレ」「最近書き込んだスレ」は見出しのゴミ箱から一括で消せる。
   // 1 回押しただけでは消えず、確認行を出してからもう一度押す。お気に入り検索で
