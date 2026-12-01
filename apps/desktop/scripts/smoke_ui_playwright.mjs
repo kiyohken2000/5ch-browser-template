@@ -1907,10 +1907,27 @@ try {
   const submenuAfter = await page.$eval(".menu-submenu", (el) => window.getComputedStyle(el).display);
   assert(submenuAfter === "grid", `submenu should open on click alone, got ${submenuAfter}`);
   const submenuItems = await page.$$eval(".menu-submenu button", (els) => els.map((el) => el.textContent));
-  assert(submenuItems.length === 9, `column submenu should have 9 toggles, got ${submenuItems.length}`);
+  assert(submenuItems.length === 10, `column submenu should have 10 toggles, got ${submenuItems.length}`);
+  console.log("smoke-ui: submenu click open ok");
+
+  // --- 番号カラムも表示→カラムで隠せる (見ない人には不要な列) ---
+  const headerTexts = () => page.$$eval(".threads thead th", (els) => els.map((el) => (el.textContent || "").trim()));
+  const hasIdHeader = (texts) => texts.some((t) => t.replace(/[▲▼]/g, "").trim() === "番号");
+  assert(hasIdHeader(await headerTexts()), "番号 column should be shown by default");
+  const clickIdToggle = () => page.$$eval(".menu-submenu button", (els) => {
+    const btn = els.find((el) => (el.textContent || "").replace(/^[✓　 ]+/, "") === "番号");
+    if (!btn) throw new Error("column submenu should have a 番号 toggle");
+    btn.click();
+  });
+  await clickIdToggle();
+  await new Promise((r) => setTimeout(r, 100));
+  assert(!hasIdHeader(await headerTexts()), "turning 番号 off should hide the column");
+  await clickIdToggle();
+  await new Promise((r) => setTimeout(r, 100));
+  assert(hasIdHeader(await headerTexts()), "turning 番号 back on should show the column");
   await page.keyboard.press("Escape");
   await new Promise((r) => setTimeout(r, 100));
-  console.log("smoke-ui: submenu click open ok");
+  console.log("smoke-ui: thread id column toggle ok");
 
   // --- pointer (touch) drag resizes panes (issue #21: mouse 系イベントでは指で動かせなかった) ---
   for (const sel of [".pane-splitter", ".row-splitter"]) {

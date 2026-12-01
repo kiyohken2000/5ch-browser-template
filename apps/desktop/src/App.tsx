@@ -605,7 +605,7 @@ const DEFAULT_COL_WIDTHS: Record<string, number> = {
 };
 const COL_RESIZE_HANDLE_PX = 5;
 type ThreadColKey = "fetched" | "id" | "datNumber" | "title" | "res" | "read" | "unread" | "lastFetch" | "speed" | "since";
-type ToggleableThreadColKey = "fetched" | "datNumber" | "title" | "res" | "read" | "unread" | "lastFetch" | "speed" | "since";
+type ToggleableThreadColKey = "fetched" | "id" | "datNumber" | "title" | "res" | "read" | "unread" | "lastFetch" | "speed" | "since";
 const DEFAULT_THREAD_COL_ORDER: ThreadColKey[] = ["fetched", "id", "title", "res", "read", "unread", "lastFetch", "speed", "since", "datNumber"];
 const THREAD_COL_LABELS: Record<ThreadColKey, string> = {
   fetched: "!",
@@ -619,7 +619,7 @@ const THREAD_COL_LABELS: Record<ThreadColKey, string> = {
   speed: "勢い",
   since: "作成日時",
 };
-const DEFAULT_COL_VISIBLE: Record<ToggleableThreadColKey, boolean> = { fetched: true, datNumber: true, title: true, res: true, read: true, unread: true, lastFetch: true, speed: true, since: true };
+const DEFAULT_COL_VISIBLE: Record<ToggleableThreadColKey, boolean> = { fetched: true, id: true, datNumber: true, title: true, res: true, read: true, unread: true, lastFetch: true, speed: true, since: true };
 type GestureActionId =
   | "none"
   | "prevTab"
@@ -7903,7 +7903,6 @@ export default function App() {
   // 選択行の追従スクロールが「同じスレのまま index だけ動いた」のを見分けるための対応表
   visibleThreadUrlByIdRef.current = new Map(visibleThreadItems.map((t) => [t.id, t.threadUrl]));
   const isThreadColShown = (key: ThreadColKey): boolean => {
-    if (key === "id") return true;
     return threadColVisible[key];
   };
   const orderedThreadColumns = normalizeThreadColOrder(threadColOrder).filter(isThreadColShown);
@@ -14047,6 +14046,7 @@ export default function App() {
             { text: "sep" },
             { text: "カラム", submenu: ([
               ["fetched", "!"],
+              ["id", "番号"],
               ["title", "タイトル"],
               ["res", "レス"],
               ["read", "既読"],
@@ -18940,7 +18940,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>234項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>235項目</span></div>
               </fieldset>
               </>)}
             </div>
