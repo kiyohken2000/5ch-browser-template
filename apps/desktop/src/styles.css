@@ -1872,6 +1872,15 @@ pre {
   overflow: hidden;
 }
 
+.status-board {
+  flex: 0 1 auto;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--ink);
+}
+
 .status-main {
   flex: 1;
   overflow: hidden;

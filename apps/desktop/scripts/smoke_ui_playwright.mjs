@@ -99,6 +99,22 @@ try {
   const statusBarText = await page.$eval(".status-bar", (el) => el.textContent || "");
   assert(statusBarText.includes("Runtime:WEB"), "status bar should indicate WEB runtime in smoke environment");
   console.log("smoke-ui: runtime indicator ok");
+  // 板名表示: 出ているときは空でなく、ステータス文言より左にあること
+  const statusBoard = await page.$eval(".status-bar", (bar) => {
+    const board = bar.querySelector(".status-board");
+    const main = bar.querySelector(".status-main");
+    if (!board) return { present: false };
+    return {
+      present: true,
+      text: (board.textContent || "").trim(),
+      beforeMain: !!main && !!(board.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING),
+    };
+  });
+  if (statusBoard.present) {
+    assert(statusBoard.text.length > 0, "status-board label should not be empty");
+    assert(statusBoard.beforeMain, "status-board should be left of status-main");
+  }
+  console.log(`smoke-ui: status board label ok (${statusBoard.present ? statusBoard.text : "none"})`);
 
   await page.waitForSelector(".layout");
   const initialColumns = await page.$eval(".layout", (el) => el.style.gridTemplateColumns);

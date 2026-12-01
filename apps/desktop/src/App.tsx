@@ -12435,6 +12435,18 @@ export default function App() {
     favorites.boards.forEach((b) => put(b.url, b.boardName));
     return map;
   }, [boardCategories, favorites.boards]);
+  // ステータスバー左端に出す「今スレ一覧に出しているもの」の名前。板一覧を隠していても
+  // 何の板を見ているか分かるようにする。フィルタ表示中はフィルタ名を出す
+  const statusBoardLabel = useMemo(() => {
+    if (showThreadSearchOnly) return "スレタイ検索";
+    if (showCachedOnly) return cacheListAllBoards ? "保存ログ" : "dat落ちキャッシュ";
+    if (showFavoritesOnly) return "お気に入りスレ";
+    if (showRecentOpenedOnly) return "最近開いたスレ";
+    if (showRecentPostedOnly) return "最近書き込んだスレ";
+    if (!selectedBoardUrl) return "";
+    return boardTitleByUrl.get(normalizeBoardUrlKey(selectedBoardUrl))
+      ?? (selectedBoardUrl.split("/").filter(Boolean).pop() || "");
+  }, [showThreadSearchOnly, showCachedOnly, cacheListAllBoards, showFavoritesOnly, showRecentOpenedOnly, showRecentPostedOnly, selectedBoardUrl, boardTitleByUrl]);
 
   // タブ一覧を板ごとにまとめ、絞り込み語で間引く。板をまたいで 30〜50 スレ開く
   // 使い方だと平らな一覧では探せないため。並びはタブバーと同じ (板の初出順 ->
@@ -16370,6 +16382,12 @@ export default function App() {
       </main>
       {statusBarVisible && (
       <footer className="status-bar">
+        {statusBoardLabel && (
+          <>
+            <span className="status-board" title={selectedBoardUrl || statusBoardLabel}>{statusBoardLabel}</span>
+            <span className="status-sep">|</span>
+          </>
+        )}
         <span className="status-main">{status}</span>
         <span className="status-sep">|</span>
         <span>TS～{visibleThreadItems.length}</span>
@@ -17353,7 +17371,12 @@ export default function App() {
           <button onClick={() => {
             const t = threadItems.find((item) => item.id === threadMenu.threadId);
             if (t && "threadUrl" in t && typeof t.threadUrl === "string") {
-              window.open(t.threadUrl, "_blank");
+              const url = t.threadUrl;
+              if (isTauriRuntime()) {
+                void invoke("open_external_url", { url }).catch((e) => { console.warn("open_external_url failed", e); window.open(url, "_blank"); });
+              } else {
+                window.open(url, "_blank");
+              }
             }
             setThreadMenu(null);
           }}>ブラウザで開く</button>
