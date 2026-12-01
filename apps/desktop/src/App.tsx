@@ -3761,8 +3761,14 @@ export default function App() {
   // 設定で常時表示に戻したら一時表示のフラグは要らない。残しておくと、設定を
   // オンにしてまたオフにしたときにバーが消えなくなる。
   useEffect(() => {
+    if (toolBarVisible) setToolBarForced(false);
+  }, [toolBarVisible]);
+  useEffect(() => {
     if (responseNavBarVisible) setResponseNavBarForced(false);
   }, [responseNavBarVisible]);
+  // ツールバーを隠しているとスレタイ検索欄も無くなる。メニューの「検索」や Ctrl+F で
+  // 検索欄を使うときだけ一時的に出す (設定は書き換えない。Escape で元に戻る)。
+  const [toolBarForced, setToolBarForced] = useState(false);
   const [statusBarVisible, setStatusBarVisible] = useState(true);
   // スレタブバー (タブ + 左右スクロール + タブ一覧の ▼ + 段数つまみ) をまとめて隠すか。
   // 隠している間はタブの右クリックメニューが出ないのでロックの掛け外しはできないが、
@@ -3953,6 +3959,9 @@ export default function App() {
   const [showThreadSearchOnly, setShowThreadSearchOnly] = useState(false);
   const [threadSearchResult, setThreadSearchResult] = useState<ThreadSearchResult | null>(null);
   const [threadSearching, setThreadSearching] = useState(false);
+  // メニュー「検索 → 全板スレタイ検索」で検索欄に入ったとき、Enter だけで全板検索する。
+  // 検索欄から離れる / Escape / 検索実行で解除し、普段の Enter (板内の絞り込み) に戻す。
+  const [threadSearchAllMode, setThreadSearchAllMode] = useState(false);
   const [boardSearchQuery, setBoardSearchQuery] = useState("");
   const [responsesLoading, setResponsesLoading] = useState(false);
   const [ngInput, setNgInput] = useState("");
@@ -10626,6 +10635,7 @@ export default function App() {
           setResponseSearchQueryTracked("");
           return;
         }
+        if (toolBarForced) { setToolBarForced(false); return; }
       }
       const isRefreshShortcut = e.key === "F5"
         || ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "r");
@@ -10749,8 +10759,12 @@ export default function App() {
             return;
           }
           responseSearchRef.current.focus();
+        } else if (!threadSearchRef.current) {
+          // ツールバーを隠していると検索欄が無いので、まず出す
+          setToolBarForced(true);
+          requestAnimationFrame(() => threadSearchRef.current?.focus());
         } else {
-          threadSearchRef.current?.focus();
+          threadSearchRef.current.focus();
         }
         return;
       }
@@ -10853,7 +10867,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedThread, selectedResponse, visibleThreadItems, responseItems, activeTabIndex, threadTabs, responseReloadMenuOpen, threadFilterMenuOpen, focusedPane, tabList, responseNavBarForced, threadPaneAutoToggle, threadPaneBackRestore, responseSearchQuery, responseLinkFilter, responseSearchMode]);
+  }, [selectedThread, selectedResponse, visibleThreadItems, responseItems, activeTabIndex, threadTabs, responseReloadMenuOpen, threadFilterMenuOpen, focusedPane, tabList, responseNavBarForced, toolBarForced, threadPaneAutoToggle, threadPaneBackRestore, responseSearchQuery, responseLinkFilter, responseSearchMode]);
 
   useEffect(() => {
     // レイアウトを切り替えると行の位置も列幅も変わるので、出しっぱなしのポップアップは畳む
@@ -13934,12 +13948,33 @@ export default function App() {
   </section>
   ) : null;
 
+  // メニュー「検索」から検索欄へ移る。隠れている欄は一時的に出してからフォーカスする
+  // (メニューを閉じる描画の後でないとフォーカスが外れるので 1 フレーム待つ)。
+  const focusThreadSearchFromMenu = (allBoards: boolean) => {
+    if (!toolBarVisible) setToolBarForced(true);
+    setThreadSearchAllMode(allBoards);
+    requestAnimationFrame(() => {
+      threadSearchRef.current?.focus();
+      threadSearchRef.current?.select();
+    });
+  };
+  const focusResponseSearchFromMenu = () => {
+    if (activeTabIndex < 0 || threadTabs.length === 0) { setStatus("スレを開いてからレス検索を使ってください"); return; }
+    if (responsePaneHidden) setResponsePaneHidden(false);
+    if (!responseNavBarVisible) setResponseNavBarForced(true);
+    setFocusedPane("responses");
+    requestAnimationFrame(() => {
+      responseSearchRef.current?.focus();
+      responseSearchRef.current?.select();
+    });
+  };
+
   return (
     <div
       className={`shell${darkMode ? " dark" : ""}${glassMode ? " glass" : ""}${glassMode && glassUltraLite ? " glass-ultra-lite" : ""}${glassMode && !glassUltraLite && glassLite ? " glass-lite" : ""}${thumbMaskEnabled ? " thumb-masked" : ""}${responseMetaInline ? " meta-inline" : ""}${responseHoverHighlightEnabled ? "" : " no-response-hover"}`}
       style={{ fontFamily: fontFamily ? `"Backslash", ${fontFamily}` : undefined, gridTemplateRows: [
         "26px",
-        toolBarVisible ? "32px" : null,
+        (toolBarVisible || toolBarForced) ? "32px" : null,
         (showBoardButtons && (favorites.boards.length > 0 || favBoardButtonEnabled)) ? "auto" : null,
         "1fr",
         statusBarVisible ? "22px" : null,
@@ -14040,6 +14075,13 @@ export default function App() {
           { label: "スレッド", items: [
             { text: "すべてのタブを閉じる", action: closeAllTabs },
           ]},
+          { label: "検索", items: [
+            { text: "スレタイ検索 (この板)", action: () => focusThreadSearchFromMenu(false) },
+            { text: "全板スレタイ検索", action: () => focusThreadSearchFromMenu(true) },
+            { text: "レス検索", shortcut: "Ctrl+F", action: focusResponseSearchFromMenu },
+            { text: "sep" },
+            { text: "書き込み履歴を検索", action: () => { setPostHistoryQuery(""); setPostHistoryOpen(true); } },
+          ]},
           { label: "ツール", items: [
             { text: "書き込み履歴", action: () => { setPostHistoryQuery(""); setPostHistoryOpen(true); } },
             { text: "sep" },
@@ -14088,6 +14130,7 @@ export default function App() {
                       onClick={() => { item.action?.(); setOpenMenu(null); }}
                     >
                       {item.text}
+                      {"shortcut" in item && item.shortcut && <span className="menu-shortcut">{item.shortcut}</span>}
                     </button>
                   )
                 )}
@@ -14096,7 +14139,7 @@ export default function App() {
           </div>
         ))}
       </header>
-      {toolBarVisible && (
+      {(toolBarVisible || toolBarForced) && (
       <div className="tool-bar">
         <button
           className={`title-action-btn ${paneLayoutMode === "river" ? "active-toggle" : ""}`}
@@ -14230,16 +14273,24 @@ export default function App() {
         <div className="search-with-history" style={{ flex: 1 }}>
           <input
             ref={threadSearchRef}
-            className="thread-search"
+            className={`thread-search${threadSearchAllMode ? " thread-search-all-mode" : ""}`}
             value={threadSearchQuery}
             onChange={(e) => setThreadSearchQuery(e.target.value)}
+            onBlur={() => setThreadSearchAllMode(false)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void runThreadSearch(threadSearchQuery); return; }
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey || threadSearchAllMode)) {
+                e.preventDefault();
+                if (threadSearchAllMode && threadSearchQuery.trim()) addSearchHistory("thread", threadSearchQuery);
+                setThreadSearchAllMode(false);
+                setSearchHistoryDropdown(null);
+                void runThreadSearch(threadSearchQuery);
+                return;
+              }
               if (e.key === "Enter") { addSearchHistory("thread", threadSearchQuery); setSearchHistoryDropdown(null); }
-              if (e.key === "Escape") setSearchHistoryDropdown(null);
+              if (e.key === "Escape") { setSearchHistoryDropdown(null); setThreadSearchAllMode(false); }
             }}
-            placeholder="検索 (Enter:保存 / Ctrl+Enter:全板検索)"
+            placeholder={threadSearchAllMode ? "全板スレタイ検索: 語を入力して Enter" : "検索 (Enter:保存 / Ctrl+Enter:全板検索)"}
           />
           <button
             className="search-history-btn"
@@ -18889,7 +18940,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>233項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>234項目</span></div>
               </fieldset>
               </>)}
             </div>

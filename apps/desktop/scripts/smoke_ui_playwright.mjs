@@ -217,10 +217,35 @@ try {
 
   // menu bar has individual items with hover support
   const menuItems = await page.$$eval(".menu-bar .menu-item", (els) => els.map((el) => el.textContent));
-  assert(menuItems.length === 7, `menu bar should have 7 items, got ${menuItems.length}`);
+  assert(menuItems.length === 8, `menu bar should have 8 items, got ${menuItems.length}`);
+  assert(menuItems.includes("検索"), "menu bar should include 検索 item");
   assert(menuItems.includes("ファイル"), "menu bar should include ファイル item");
   assert(menuItems.includes("ヘルプ"), "menu bar should include ヘルプ item");
   console.log("smoke-ui: menu bar items ok");
+
+  // --- 検索メニュー: 各検索欄への入口 ---
+  {
+    await page.click('.menu-item:has-text("検索")');
+    const searchMenu = await page.$eval(".menu-dropdown", (el) => el.textContent || "");
+    for (const label of ["スレタイ検索 (この板)", "全板スレタイ検索", "レス検索", "Ctrl+F", "書き込み履歴を検索"]) {
+      assert(searchMenu.includes(label), `the 検索 menu should offer ${label}, got: ${searchMenu}`);
+    }
+    await page.click('.menu-dropdown button:has-text("全板スレタイ検索")');
+    await page.waitForFunction(() => document.activeElement?.classList.contains("thread-search"), null, { timeout: 2000 });
+    const allMode = await page.$eval(".thread-search", (el) => ({ cls: el.className, ph: el.getAttribute("placeholder") || "" }));
+    assert(allMode.cls.includes("thread-search-all-mode"), `全板スレタイ検索 should mark the search box, got: ${allMode.cls}`);
+    assert(allMode.ph.includes("全板"), `全板スレタイ検索 should change the placeholder, got: ${allMode.ph}`);
+    await page.keyboard.press("Escape");
+    const afterEsc = await page.$eval(".thread-search", (el) => el.className);
+    assert(!afterEsc.includes("thread-search-all-mode"), "Escape should leave 全板 mode");
+    await page.click('.menu-item:has-text("検索")');
+    await page.click('.menu-dropdown button:has-text("スレタイ検索 (この板)")');
+    await page.waitForFunction(() => document.activeElement?.classList.contains("thread-search"), null, { timeout: 2000 });
+    const boardMode = await page.$eval(".thread-search", (el) => el.className);
+    assert(!boardMode.includes("thread-search-all-mode"), "スレタイ検索 (この板) should not turn on 全板 mode");
+    await page.keyboard.press("Escape");
+    console.log("smoke-ui: search menu ok");
+  }
 
   // --- ツール > 書き込み履歴 (自分のレス一覧) ---
   {

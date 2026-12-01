@@ -135,6 +135,17 @@ body {
   background: #e8e8e8;
 }
 
+.menu-shortcut {
+  float: right;
+  margin-left: 24px;
+  color: var(--sub);
+}
+
+.thread-search.thread-search-all-mode {
+  outline: 2px solid #4a7fd4;
+  outline-offset: -1px;
+}
+
 .menu-sep {
   height: 1px;
   background: #d0d0d0;
@@ -1877,8 +1888,6 @@ pre {
   max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-weight: 600;
-  color: var(--ink);
 }
 
 .status-main {
