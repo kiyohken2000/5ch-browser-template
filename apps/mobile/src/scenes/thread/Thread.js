@@ -2061,6 +2061,7 @@ export default function Thread({ route, navigation }) {
       title: next.title,
       totalCount: next.totalCount,
       nextUnread: rest,
+      replaced: true,
     })
   }, [navigation, nextUnread])
 
@@ -3190,6 +3191,8 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     gap: 10,
     marginTop: 16,
+    // 右下の「新着へ」「読んだ位置へ」に隠れないよう、その高さぶん下を空ける
+    marginBottom: 28,
     marginHorizontal: 12,
     paddingVertical: 12,
     paddingHorizontal: 14,

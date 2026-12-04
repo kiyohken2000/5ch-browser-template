@@ -505,7 +505,12 @@ export default function Navigation() {
           <RootStack.Screen
             name="Thread"
             component={ThreadForUrl}
-            options={{ headerBackAccessibilityLabel: '戻る' }}
+            // 「次の未読スレ」で入れ替えるときは動かさない。JS スタックの replace を
+            // アニメーション付きで続けると react-native-screens が落ちる（iOS）
+            options={({ route }) => ({
+              headerBackAccessibilityLabel: '戻る',
+              ...(route.params?.replaced ? { animation: 'none' } : null),
+            })}
           />
           <RootStack.Screen
             name="ThreadAlertEdit"
