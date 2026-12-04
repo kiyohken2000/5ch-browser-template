@@ -18462,7 +18462,7 @@ export default function App() {
                   <input type="checkbox" checked={threadPaneAutoToggle} onChange={(e) => setThreadPaneAutoToggle(e.target.checked)} />
                   <span title="板を選ぶとスレ一覧が出て、スレを開くかレスペインを触ると隠れます">スレ一覧を自動で開閉する</span>
                 </label>
-                <label className="settings-row">
+                <label className="settings-row settings-row-hint-below">
                   <input type="checkbox" checked={threadPaneBackRestore} disabled={!threadPaneAutoToggle} onChange={(e) => setThreadPaneBackRestore(e.target.checked)} />
                   <span title="自動開閉で隠れたスレ一覧を、マウスの戻るボタンか Backspace / Delete キーで出し直します。スレッド窓は畳みます">マウスの戻るボタン / Backspace・Delete キーでスレ一覧に戻る</span>
                   <span className="settings-hint">自動開閉が有効なときだけ</span>

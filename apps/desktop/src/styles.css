@@ -4910,6 +4910,18 @@ a.imgur-album-more {
   /* 数行に渡る注釈もあるので、折り返した行がくっつかないようにする */
   line-height: 1.5;
 }
+/* 項目名が長い行は補足に残る幅が足りず、窓幅しだいで変な所で折り返すので、
+   補足を項目名の下の行に回す。左はチェックボックス + gap 分ずらして項目名に揃える */
+.settings-row-hint-below {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.settings-row-hint-below > .settings-hint {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  margin-left: 0;
+  padding-left: calc(13px + 8px);
+}
 .settings-row select {
   padding: 2px 4px;
 }
