@@ -29,6 +29,7 @@ import { formatWhen } from 'lib/notify'
 import {
   HISTORY_DAYS,
   markHistoryRead,
+  markThreadHistoryRead,
   MAX_HISTORY,
   removeHistoryItems,
   unreadCount,
@@ -143,7 +144,8 @@ export default function Notifications({ navigation }) {
 
   const open = useCallback(
     (item) => {
-      if (!item.read) markHistoryRead([item.id]).catch(warn)
+      // 同じスレの通知が並んでいても、1 件開けばまとめて既読にする
+      markThreadHistoryRead([item.id]).catch(warn)
       if (!item.threadUrl) return
       navigation.navigate('Thread', {
         threadUrl: item.threadUrl,

@@ -43,7 +43,11 @@ import { useSelector } from 'react-redux'
 
 import Icon from 'components/Icon'
 import { makeToastConfig } from 'components/toastConfig'
-import { badgeLabel, markHistoryRead, unreadCount } from 'lib/notifyHistory'
+import {
+  badgeLabel,
+  markThreadHistoryRead,
+  unreadCount,
+} from 'lib/notifyHistory'
 import { sharedUrl, shareTarget } from 'lib/shareTarget'
 import useIdExpiry from 'utils/useIdExpiry'
 import useNotifyHistory from 'utils/useNotifyHistory'
@@ -413,7 +417,7 @@ export default function Navigation() {
       if (id) handledTaps.current.add(id)
       const data = request.content?.data || {}
       if (Array.isArray(data.historyIds) && data.historyIds.length > 0) {
-        markHistoryRead(data.historyIds).catch((e) =>
+        markThreadHistoryRead(data.historyIds).catch((e) =>
           console.warn(`[notify] 既読にできない: ${e?.message || e}`),
         )
       }

@@ -9,6 +9,7 @@
  */
 
 import { KEYS, load, save } from './storage'
+import { parseBoardLocation } from './urls'
 
 export const MAX_HISTORY = 200
 export const HISTORY_DAYS = 30
@@ -63,6 +64,41 @@ export function markRead(list, ids) {
   )
 }
 
+/**
+ * スレを見分ける値。板名とスレ番号で比べる（サーバーが移って URL のホストが
+ * 変わっても同じスレとみなす）。読めない URL はそのまま使う。
+ */
+export function threadKeyOf(threadUrl) {
+  if (!threadUrl) return null
+  try {
+    const at = parseBoardLocation(threadUrl)
+    if (at.threadKey) return `${at.board}/${at.threadKey}`
+  } catch (e) {
+    // 読めない URL は文字列のまま比べる
+  }
+  return threadUrl
+}
+
+/**
+ * `ids` と、それと同じスレについての未読の通知の id。通知を 1 件開いたら、
+ * 同じスレの通知もまとめて既読にするため。
+ */
+export function withSameThread(list, ids) {
+  const items = Array.isArray(list) ? list : []
+  const want = new Set(ids)
+  const keys = new Set(
+    items
+      .filter((h) => want.has(h.id))
+      .map((h) => threadKeyOf(h.threadUrl))
+      .filter(Boolean),
+  )
+  if (keys.size === 0) return [...want]
+  for (const h of items) {
+    if (!h.read && keys.has(threadKeyOf(h.threadUrl))) want.add(h.id)
+  }
+  return [...want]
+}
+
 /** `ids` を一覧から消す。 */
 export function removeItems(list, ids) {
   const drop = new Set(ids)
@@ -114,6 +150,11 @@ export function appendHistory(items) {
 
 export function markHistoryRead(ids) {
   return update((list) => markRead(list, ids))
+}
+
+/** `ids` と、同じスレについての未読の通知を既読にする（通知を開いたとき）。 */
+export function markThreadHistoryRead(ids) {
+  return update((list) => markRead(list, withSameThread(list, ids)))
 }
 
 /** 通知タブの長押しの「一覧から削除」。 */

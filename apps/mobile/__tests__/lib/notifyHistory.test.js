@@ -5,12 +5,15 @@ import {
   loadHistory,
   markHistoryRead,
   markRead,
+  markThreadHistoryRead,
   MAX_HISTORY,
   pruneHistory,
   pushHistory,
   removeItems,
   subscribeHistory,
+  threadKeyOf,
   unreadCount,
+  withSameThread,
 } from 'lib/notifyHistory'
 
 // 保存はメモリに置き換える（巡回と画面が「読む → 直す → 保存」で書くことを確かめる）
@@ -118,5 +121,46 @@ describe('通知の履歴の保存', () => {
     expect(unreadCount(await loadHistory())).toBe(0)
     expect(seen).toEqual([2, 3, 3, 3])
     unsubscribe()
+  })
+})
+
+describe('同じスレの通知をまとめて既読にする', () => {
+  const A = 'https://asahi.5ch.io/test/read.cgi/newsplus/1700000000/'
+  const A2 = 'https://greta.5ch.io/test/read.cgi/newsplus/1700000000/l50'
+  const B = 'https://asahi.5ch.io/test/read.cgi/newsplus/1700000001/'
+  const list = [
+    { id: 'a1', threadUrl: A, read: false },
+    { id: 'b1', threadUrl: B, read: false },
+    { id: 'a2', threadUrl: A2, read: false },
+    { id: 'a3', threadUrl: A, read: true },
+    { id: 'n1', read: false },
+  ]
+
+  it('板名とスレ番号でスレを見分ける（ホストや末尾の違いは無視）', () => {
+    expect(threadKeyOf(A)).toBe('newsplus/1700000000')
+    expect(threadKeyOf(A2)).toBe(threadKeyOf(A))
+    expect(threadKeyOf(B)).not.toBe(threadKeyOf(A))
+    expect(threadKeyOf(undefined)).toBeNull()
+  })
+
+  it('開いた通知と同じスレの未読だけを足す', () => {
+    expect(withSameThread(list, ['a1']).sort()).toEqual(['a1', 'a2'])
+    expect(withSameThread(list, ['b1'])).toEqual(['b1'])
+  })
+
+  it('既読の通知を開いても、同じスレの未読は既読にする', () => {
+    expect(withSameThread(list, ['a3']).sort()).toEqual(['a1', 'a2', 'a3'])
+  })
+
+  it('スレの無い通知はそれだけ', () => {
+    expect(withSameThread(list, ['n1'])).toEqual(['n1'])
+    expect(withSameThread(list, ['nope'])).toEqual(['nope'])
+  })
+
+  it('保存した履歴でも同じスレがまとめて既読になる', async () => {
+    mockStore['notifyHistory.v1'] = list.map((h) => ({ ...h, at: NOW }))
+    const next = await markThreadHistoryRead(['a2'])
+    const read = Object.fromEntries(next.map((h) => [h.id, h.read]))
+    expect(read).toEqual({ a1: true, b1: false, a2: true, a3: true, n1: false })
   })
 })
