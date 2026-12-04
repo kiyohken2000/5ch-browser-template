@@ -175,7 +175,11 @@ import {
 import useSheetAnimation from 'components/useSheetAnimation'
 import { useEmberTheme } from 'theme/ember'
 import { showToast } from 'utils/showToast'
-import { canAddWatch, WATCH_LIMIT_TOAST } from 'lib/threadLists'
+import {
+  canAddWatch,
+  nextUnreadThread,
+  WATCH_LIMIT_TOAST,
+} from 'lib/threadLists'
 
 /** 本文の上に重ねるバーの高さ（ガラスの下をレスが通る — §9-3）。 */
 const FOOTER_HEIGHT = 44
@@ -2037,6 +2041,29 @@ export default function Thread({ route, navigation }) {
     setCheckingNew(false)
   }, [readDeltaAndReport])
 
+  // 開いた元の一覧（ホーム・スレ一覧）で後ろにある、新着の残っているスレ。
+  // 検索や通知から開いたときは候補が渡らないので出さない
+  const nextUnreadParam = route.params.nextUnread
+  const nextUnread = useMemo(
+    () => nextUnreadThread(nextUnreadParam, watchList),
+    [nextUnreadParam, watchList],
+  )
+
+  // 戻るで一覧まで戻れるよう、いまのスレと入れ替える
+  const openNextUnread = useCallback(() => {
+    if (!nextUnread) return
+    selectionHaptic()
+    const { next, rest } = nextUnread
+    navigation.replace('Thread', {
+      threadUrl: next.threadUrl,
+      boardUrl: next.boardUrl,
+      boardName: next.boardName,
+      title: next.title,
+      totalCount: next.totalCount,
+      nextUnread: rest,
+    })
+  }, [navigation, nextUnread])
+
   const listFooter = useMemo(
     () => (
       <View style={styles.pullHint}>
@@ -2047,9 +2074,47 @@ export default function Thread({ route, navigation }) {
             下に引いて新着を確認
           </Text>
         )}
+        {nextUnread ? (
+          <Pressable
+            onPress={openNextUnread}
+            accessibilityRole="button"
+            accessibilityLabel={`次の未読スレ ${nextUnread.next.title} 新着 ${nextUnread.count} 件`}
+            style={({ pressed }) => [
+              styles.nextUnread,
+              {
+                backgroundColor: pressed ? theme.surfaceAlt : theme.surface,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <View style={styles.nextUnreadBody}>
+              <Text
+                style={[styles.nextUnreadLabel, { color: theme.textFaint }]}
+              >
+                次の未読スレ
+              </Text>
+              <Text
+                numberOfLines={2}
+                style={[styles.nextUnreadTitle, { color: theme.text }]}
+              >
+                {nextUnread.next.title}
+              </Text>
+            </View>
+            <View
+              style={[styles.nextUnreadBadge, { backgroundColor: theme.badge }]}
+            >
+              <Text
+                style={[styles.nextUnreadCount, { color: theme.badgeText }]}
+              >
+                +{nextUnread.count}
+              </Text>
+            </View>
+            <Icon name="chevronRight" size={20} color={theme.textFaint} />
+          </Pressable>
+        ) : null}
       </View>
     ),
-    [checkingNew, theme.accent, theme.textFaint],
+    [checkingNew, theme, nextUnread, openNextUnread],
   )
 
   // スクロール部品は 1 度しか作らないので、最新の値は ref から読む
@@ -3119,6 +3184,27 @@ const styles = StyleSheet.create({
   },
   pullHint: { alignItems: 'center', paddingVertical: 24 },
   pullHintText: { fontSize: 12 },
+  nextUnread: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    gap: 10,
+    marginTop: 16,
+    marginHorizontal: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  nextUnreadBody: { flex: 1 },
+  nextUnreadLabel: { fontSize: 11, marginBottom: 2 },
+  nextUnreadTitle: { fontSize: 14, fontWeight: '600' },
+  nextUnreadBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    borderRadius: 9,
+  },
+  nextUnreadCount: { fontSize: 12, fontWeight: '700' },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -59,6 +59,7 @@ import {
   diffKnownThreads,
   formatPerDay,
   splitTitleTag,
+  unreadAfter,
   WATCH_LIMIT_TOAST,
 } from 'lib/threadLists'
 import { parseBoardLocation } from 'lib/urls'
@@ -643,6 +644,20 @@ export default function Threads({ route, navigation }) {
                   boardName,
                   title: item.title,
                   totalCount: item.responseCount,
+                  // スレの一番下の「次の未読スレ」。この一覧の並び順で後ろのもの
+                  nextUnread: unreadAfter(
+                    shown,
+                    item.threadId,
+                    (t) => unreadCount(t, watchById.get(t.threadId)),
+                    (t) => ({
+                      threadId: t.threadId,
+                      threadUrl: t.threadUrl,
+                      boardUrl,
+                      boardName,
+                      title: t.title,
+                      totalCount: t.responseCount,
+                    }),
+                  ),
                 })
               }
               onLongPress={() => openMenu(item)}

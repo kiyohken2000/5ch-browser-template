@@ -1,5 +1,7 @@
 import {
   aliveWatchedCount,
+  nextUnreadThread,
+  unreadAfter,
   canAddWatch,
   forgetThreadRecords,
   MAX_WATCHED,
@@ -366,5 +368,67 @@ describe('watchOrder', () => {
       'drop1',
       'drop2',
     ])
+  })
+})
+
+describe('unreadAfter', () => {
+  const rows = [
+    { threadId: 'a', n: 3 },
+    { threadId: 'b', n: 0 },
+    { threadId: 'c', n: 2 },
+    { threadId: 'd', n: 5, datDropped: true },
+    { threadId: 'e', n: 1 },
+  ]
+  const countOf = (row) => row.n
+  const toRef = (row) => ({ threadId: row.threadId })
+
+  it('開いた行より後ろの新着ありだけを並び順のまま返す', () => {
+    expect(unreadAfter(rows, 'a', countOf, toRef)).toEqual([
+      { threadId: 'c' },
+      { threadId: 'e' },
+    ])
+  })
+
+  it('末尾の行や一覧に無いスレでは空', () => {
+    expect(unreadAfter(rows, 'e', countOf, toRef)).toEqual([])
+    expect(unreadAfter(rows, 'zz', countOf, toRef)).toEqual([])
+    expect(unreadAfter(undefined, 'a', countOf, toRef)).toEqual([])
+  })
+
+  it('上限で切る', () => {
+    expect(unreadAfter(rows, 'a', countOf, toRef, 1)).toEqual([
+      { threadId: 'c' },
+    ])
+  })
+})
+
+describe('nextUnreadThread', () => {
+  const queue = [
+    { threadId: 'c', totalCount: 20 },
+    { threadId: 'e', totalCount: 30 },
+    { threadId: 'f', totalCount: 40 },
+  ]
+
+  it('途中で読んだスレを飛ばして、新着の残る先頭を返す', () => {
+    const watchList = [
+      { threadId: 'c', totalCount: 20, lastSeenCount: 20 },
+      { threadId: 'e', totalCount: 25, lastSeenCount: 25 },
+      { threadId: 'f', totalCount: 40, lastSeenCount: 10 },
+    ]
+    expect(nextUnreadThread(queue, watchList)).toEqual({
+      next: queue[1],
+      count: 5,
+      rest: [queue[2]],
+    })
+  })
+
+  it('控えのレス数のほうが新しければそちらで数える', () => {
+    const watchList = [{ threadId: 'c', totalCount: 26, lastSeenCount: 20 }]
+    expect(nextUnreadThread(queue, watchList)?.count).toBe(6)
+  })
+
+  it('控えに無いスレは数えず、無ければ null', () => {
+    expect(nextUnreadThread(queue, [])).toBeNull()
+    expect(nextUnreadThread(undefined, [])).toBeNull()
   })
 })

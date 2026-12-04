@@ -294,3 +294,57 @@ export function forgetThreadRecords(state, threadId) {
   }
   return out
 }
+
+/** スレ画面の「次の未読スレ」に持たせる候補の上限。 */
+export const MAX_NEXT_UNREAD = 50
+
+/**
+ * 開いた行より後ろにある、新着のあるスレ（スレ画面の一番下の「次の未読スレ」）。
+ * 開いた元の一覧の並び順のまま。dat 落ちは入れない。
+ *
+ * @param {object[]} rows 一覧に出している行（表示順）
+ * @param {string} threadId 開いたスレ
+ * @param {(t: object) => number} countOf 新着数を返す関数
+ * @param {(t: object) => object} toRef 行をスレ画面へ渡す形にする関数
+ *   （`threadId`, `threadUrl`, `boardUrl`, `boardName`, `title`, `totalCount`）
+ */
+export function unreadAfter(
+  rows,
+  threadId,
+  countOf,
+  toRef,
+  max = MAX_NEXT_UNREAD,
+) {
+  const list = rows || []
+  const at = list.findIndex((t) => t.threadId === threadId)
+  if (at < 0) return []
+  const out = []
+  for (let i = at + 1; i < list.length && out.length < max; i += 1) {
+    const t = list[i]
+    if (t.datDropped || countOf(t) <= 0) continue
+    out.push(toRef(t))
+  }
+  return out
+}
+
+/**
+ * 候補のうち、いまも新着の残っている先頭のスレ。途中で読んだスレは飛ばす。
+ * 新着数は、一覧で見た数と控え（監視リスト）の新しいほうから読んだ数を引く。
+ *
+ * @param {object[]} queue `unreadAfter` の結果
+ * @param {object[]} watchList 控え
+ * @returns {{ next: object, count: number, rest: object[] } | null}
+ */
+export function nextUnreadThread(queue, watchList) {
+  const byId = new Map((watchList || []).map((w) => [w.threadId, w]))
+  const list = queue || []
+  for (let i = 0; i < list.length; i += 1) {
+    const t = list[i]
+    const seen = byId.get(t.threadId)
+    if (!seen) continue
+    const total = Math.max(t.totalCount || 0, seen.totalCount || 0)
+    const count = total - (seen.lastSeenCount ?? seen.totalCount ?? 0)
+    if (count > 0) return { next: t, count, rest: list.slice(i + 1) }
+  }
+  return null
+}

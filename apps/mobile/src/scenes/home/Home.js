@@ -34,6 +34,8 @@ import {
   droppedLast,
   droppedThreads,
   postedThreads,
+  threadRef,
+  unreadAfter,
   WATCH_LIMIT_TOAST,
   watchOrder,
   watchedThreads,
@@ -201,6 +203,12 @@ export default function Home({ navigation }) {
     cachedIds,
   ])
 
+  // 行のタップでは表示中の列の並びを読む。renderRow を作り直さないよう ref で持つ
+  const rowsRef = useRef(rowsBySegment)
+  rowsRef.current = rowsBySegment
+  const currentRef = useRef(current)
+  currentRef.current = current
+
   const favoriteOrder = favoritesUnreadFirst ? 'unread' : 'manual'
   const favoritesHeader = (
     <View
@@ -341,6 +349,16 @@ export default function Home({ navigation }) {
               boardName: item.boardName,
               title: item.title,
               totalCount: item.totalCount,
+              // スレの一番下の「次の未読スレ」。dat 落ちの列では出さない
+              nextUnread:
+                currentRef.current === 'dropped'
+                  ? undefined
+                  : unreadAfter(
+                      rowsRef.current[currentRef.current],
+                      item.threadId,
+                      newCount,
+                      threadRef,
+                    ),
             })
           }
           onLongPress={() => {
