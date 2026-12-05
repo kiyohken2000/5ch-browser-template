@@ -2049,6 +2049,17 @@ export default function Thread({ route, navigation }) {
     [nextUnreadParam, watchList],
   )
 
+  // 入れ替えで開いた画面は、開くときだけアニメーションを切っている（続けて
+  // 入れ替えると iOS で落ちるため。Navigation.js）。アニメーションを切った
+  // 画面ではスワイプで戻れなくなるので、開き終わったら印を外して普通の画面に戻す
+  const replaced = !!route.params.replaced
+  useEffect(() => {
+    if (!replaced) return undefined
+    return navigation.addListener('transitionEnd', (e) => {
+      if (!e.data.closing) navigation.setParams({ replaced: undefined })
+    })
+  }, [navigation, replaced])
+
   // 戻るで一覧まで戻れるよう、いまのスレと入れ替える
   const openNextUnread = useCallback(() => {
     if (!nextUnread) return
