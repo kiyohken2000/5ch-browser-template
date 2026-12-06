@@ -1,7 +1,7 @@
 {
   "name": "ember",
   "private": true,
-  "version": "0.0.362",
+  "version": "0.0.363",
   "type": "module",
   "scripts": {
     "dev": "vite --port 1420",

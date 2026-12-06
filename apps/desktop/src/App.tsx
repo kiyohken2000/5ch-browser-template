@@ -15331,7 +15331,7 @@ export default function App() {
                   setYoutubeContextMenu({ x: p.x, y: p.y, url });
                   return;
                 }
-                const p = clampMenuPosition(e.clientX, e.clientY, 200, 40);
+                const p = clampMenuPosition(e.clientX, e.clientY, 200, 110);
                 setImageContextMenu({ x: p.x, y: p.y, url });
               }}
               onClick={(e) => {
@@ -17568,6 +17568,20 @@ export default function App() {
         <div ref={imageContextMenuRef} className="thread-menu image-context-menu" style={{ left: imageContextMenu.x, top: imageContextMenu.y }} onClick={(e) => e.stopPropagation()}>
           <button onClick={() => { void addNgImageFromUrl(imageContextMenu.url); setImageContextMenu(null); }}>この画像をNG登録</button>
           <button onClick={() => { setNgImagePanelOpen(true); setImageContextMenu(null); }}>画像NG一覧を開く</button>
+          <button onClick={() => {
+            // Google レンズに画像の URL を渡して検索する (画像は Google 側が取りに行く)。
+            // 公開の API ではないので、仕様が変わったらここだけ直す。
+            const url = `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(imageContextMenu.url)}`;
+            if (isTauriRuntime()) {
+              void invoke("open_external_url", { url }).catch((err) => {
+                console.warn("open_external_url failed", err);
+                window.open(url, "_blank");
+              });
+            } else {
+              window.open(url, "_blank");
+            }
+            setImageContextMenu(null);
+          }}>Googleで画像検索</button>
         </div>
       )}
       {youtubeContextMenu && (
