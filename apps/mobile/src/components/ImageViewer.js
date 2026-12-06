@@ -7,6 +7,7 @@
  *   - 左右スワイプで前後の画像へ（並びは `collectImages` — NG の画像は入らない）
  *   - ピンチとダブルタップで拡大。拡大中のドラッグは画像の移動になる
  *   - 保存ボタンで写真へ
+ *   - 虫眼鏡ボタンで Google レンズの画像検索をブラウザで開く
  *
  * ジェスチャはすべて UI スレッドで処理する（不変条件 4）。
  */
@@ -16,6 +17,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   Pressable,
   StatusBar,
   StyleSheet,
@@ -53,6 +55,17 @@ const DOUBLE_TAP_SCALE = 2.5
 const DISMISS_DISTANCE = 120
 const DISMISS_VELOCITY = 800
 const SPRING = { damping: 20, stiffness: 220 }
+
+/**
+ * 画像の URL を Google レンズで検索するページを開く。画像は Google 側が取りに行く。
+ * 公開の API ではないので、仕様が変わったらここだけ直す。
+ */
+function searchImageOnGoogle(url) {
+  const lensUrl = `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(url)}`
+  Linking.openURL(lensUrl).catch((e) =>
+    console.warn(`[viewer] 画像検索を開けない: ${e?.message || e}`),
+  )
+}
 
 function ImagePage({
   url,
@@ -335,6 +348,15 @@ export default function ImageViewer({
               <Text style={styles.ngButton}>NG</Text>
             </Pressable>
           ) : null}
+          <Pressable
+            accessibilityLabel="Google で画像検索"
+            accessibilityRole="button"
+            onPress={() => current && searchImageOnGoogle(current.url)}
+            hitSlop={8}
+            style={styles.button}
+          >
+            <Icon name="search" size={24} color="#fff" />
+          </Pressable>
           <Pressable
             accessibilityLabel="画像を保存"
             accessibilityRole="button"
