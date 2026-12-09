@@ -4649,6 +4649,9 @@ export default function App() {
       pendingMyPostRef.current = null;
       return;
     }
+    // 書いたスレが表示中でなければ待つ。別スレのレス一覧と照合すると、そちらのレスを
+    // 自分の書き込みとして記録してしまう。戻ってきてレスが描かれたときに照合する。
+    if (!isActiveThreadUrl(pending.threadUrl)) return;
     if (fetchedResponses.length <= pending.prevCount) return;
     pendingMyPostRef.current = null;
     const normalizedBody = pending.body.replace(/\s+/g, " ").trim();
@@ -5847,6 +5850,12 @@ export default function App() {
       return;
     }
     invoke<string | null>("load_thread_cache", { threadUrl: url }).then((json) => {
+      // 読み込み中に別のタブへ移っていたら描かない (別スレのレスに [自分] が付く)。
+      // 取得は下の fetchResponsesFromCurrent に任せればキャッシュだけ更新される。
+      if (!isActiveThreadUrl(url)) {
+        void fetchResponsesFromCurrent(url);
+        return;
+      }
       let restored = false;
       let markerNo: number | null = null;
       if (json) {
@@ -6744,9 +6753,13 @@ export default function App() {
       // 取得が通った (304 も含む) なら dat落ちではない。過去ログの HTML から読めた
       // スレもここに来るので、灰色のままにはしない。
       markTabDatOchi(url, false);
+      // 取得を待つ間に別のタブへ移っていたら、画面のレス一覧には触らない。差し替えると
+      // 今のタブの書き込み記録が別スレのレスに当たり、書いていないレスに [自分] が付いた。
+      const isActive = isActiveThreadUrl(url);
       if (result.notModified) {
         // 304 (更新なし)。本文は流れていないので、表示は手元のキャッシュのままで正しい。
         setResponseListProbe("ok (not modified)");
+        if (!isActive) return;
         setStatus(`新着なし (${cachedBefore?.responses.length ?? 0})`);
         // 新着取得の操作で 0 件だったときは、残っていたマーカーを畳む (従来と同じ扱い)
         if (opts?.isRefresh) setNewResponseStart(null);
@@ -6767,32 +6780,45 @@ export default function App() {
         setStatus(`レス取得: 0件 (キャッシュ ${prevCount}件を維持)`);
         return;
       }
-      if (!opts?.keepSelection) idColorMap.clear();
-      setFetchedResponses(rows);
-      if (opts?.keepSelection) {
-        // auto-refresh: keep current selection, don't reset
-        // scroll to first new response if there are new ones
-        if (prevCount > 0 && rows.length > prevCount && !opts.skipNewJump && jumpToNewOnRefreshRef.current) {
-          // scrollIntoView を一度呼ぶだけだと、読書位置の復元 (scrollToResponseNo) が
-          // 最大 2 秒かけて再アンカーし続けるため新着位置から引き戻されていた。
-          // スレ一覧から開いているスレへ戻ると、復元と新着ジャンプが必ずこの順で重なる。
-          // scrollToResponseNo は進行中の再アンカーを打ち切るので、こちらが後勝ちになる。
-          scrollToResponseNo(prevCount + 1);
-        }
-      } else if (opts?.resetScroll) {
-        setSelectedResponse(rows.length > 0 ? rows[0].responseNo : 1);
-        setTimeout(() => {
-          if (responseScrollRef.current) responseScrollRef.current.scrollTop = 0;
-        }, 50);
+      if (!isActive) {
+        // 裏に回ったスレはキャッシュだけ更新する。戻ったときに onTabClick がここから描き、
+        // 選択・読書位置・「ここから新着」も離れたときの値のまま使う。
+        tabCacheRef.current.set(url, {
+          ...cachedEntry,
+          responses: rows,
+          selectedResponse: cachedEntry?.selectedResponse ?? (rows.length > 0 ? rows[0].responseNo : 1),
+          newResponseStart: prevCount > 0 && rows.length > prevCount
+            ? (cachedEntry?.newResponseStart ?? prevCount + 1)
+            : cachedEntry?.newResponseStart,
+        });
       } else {
-        const savedNo = loadScrollPos(url);
-        const bm = loadBookmark(url);
-        setSelectedResponse(bm ?? (rows.length > 0 ? rows[0].responseNo : 1));
-        if (savedNo > 1) {
-          scrollToResponseNo(savedNo);
+        if (!opts?.keepSelection) idColorMap.clear();
+        setFetchedResponses(rows);
+        if (opts?.keepSelection) {
+          // auto-refresh: keep current selection, don't reset
+          // scroll to first new response if there are new ones
+          if (prevCount > 0 && rows.length > prevCount && !opts.skipNewJump && jumpToNewOnRefreshRef.current) {
+            // scrollIntoView を一度呼ぶだけだと、読書位置の復元 (scrollToResponseNo) が
+            // 最大 2 秒かけて再アンカーし続けるため新着位置から引き戻されていた。
+            // スレ一覧から開いているスレへ戻ると、復元と新着ジャンプが必ずこの順で重なる。
+            // scrollToResponseNo は進行中の再アンカーを打ち切るので、こちらが後勝ちになる。
+            scrollToResponseNo(prevCount + 1);
+          }
+        } else if (opts?.resetScroll) {
+          setSelectedResponse(rows.length > 0 ? rows[0].responseNo : 1);
+          setTimeout(() => {
+            if (responseScrollRef.current) responseScrollRef.current.scrollTop = 0;
+          }, 50);
+        } else {
+          const savedNo = loadScrollPos(url);
+          const bm = loadBookmark(url);
+          setSelectedResponse(bm ?? (rows.length > 0 ? rows[0].responseNo : 1));
+          if (savedNo > 1) {
+            scrollToResponseNo(savedNo);
+          }
         }
+        tabCacheRef.current.set(url, { responses: rows, selectedResponse: rows.length > 0 ? rows[0].responseNo : 1 });
       }
-      tabCacheRef.current.set(url, { responses: rows, selectedResponse: rows.length > 0 ? rows[0].responseNo : 1 });
       // persist to SQLite
       const tabTitle = fetchedTitle
         ?? threadTabs.find((t) => t.threadUrl === url)?.title
@@ -6841,7 +6867,9 @@ export default function App() {
         setThreadReadMap((prev) => ({ ...prev, [tid]: true }));
         setThreadLastReadCount((prev) => ({ ...prev, [tid]: rows.length }));
       }
-      if (prevCount > 0 && rows.length > prevCount) {
+      if (!isActive) {
+        // 「ここから新着」とステータスは表示中のスレのもの。裏のスレの分はキャッシュに積んだ。
+      } else if (prevCount > 0 && rows.length > prevCount) {
         setNewResponseStart(prevCount + 1);
         setStatus(`新着 ${rows.length - prevCount} レス (${rows.length})`);
       } else if (opts?.keepSelection && !opts?.isRefresh) {
@@ -8080,6 +8108,10 @@ export default function App() {
   // ある。state のクロージャは古い値を掴んだままなので ref で現在値を読む。
   const activeThreadUrlRef = useRef(activeThreadUrl);
   activeThreadUrlRef.current = activeThreadUrl;
+  // 非同期の取得が戻った時点で、そのスレがまだ表示中かを確かめる。
+  // URL は表記ゆれ (末尾スラッシュ・5ch.net 表記) があるので正規化して比べる。
+  const isActiveThreadUrl = (url: string) =>
+    normalizeThreadUrl(activeThreadUrlRef.current) === normalizeThreadUrl(url);
   useEffect(() => {
     setNextThreadCandidates([]);
     setNextThreadSearched(false);
