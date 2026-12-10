@@ -10123,6 +10123,10 @@ export default function App() {
       setThreadLastReadCount(shiftIds);
       setSelectedThread((prev) => (prev != null && prev > removedId ? prev - 1 : prev));
     }
+    // ログを消したら履歴にも残さない (場所ごとに消し直させないため)。どの画面から
+    // 消しても両方の履歴から落とす。表示中の一覧の位置キーは各関数が引き直す。
+    removeRecentOpenedThread(url);
+    removeRecentPostedThread(url);
     setStatus("キャッシュから削除しました");
   };
 
@@ -17495,8 +17499,6 @@ export default function App() {
             const t = threadItems.find((item) => item.id === threadMenu.threadId);
             if (t && "threadUrl" in t && typeof t.threadUrl === "string") {
               purgeThreadCache(t.threadUrl);
-              if (showRecentOpenedOnly) removeRecentOpenedThread(t.threadUrl);
-              else if (showRecentPostedOnly) removeRecentPostedThread(t.threadUrl);
             }
             setThreadMenu(null);
           }}>キャッシュから削除</button>
