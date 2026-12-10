@@ -2644,13 +2644,21 @@ const isAsciiArt = (html: string): boolean => {
   // Count lines with AA-characteristic patterns:
   // - 2+ consecutive fullwidth spaces (used for AA alignment)
   // - box-drawing / structural chars common in AA
-  const aaChars = /[─━│┃┌┐└┘├┤┬┴┼╋▓░▒█▀▄■□◆◇○●△▽☆★♪♂♀┏┓┗┛┠┨┯┷┿╂┣┫┳┻╀╂]/;
+  // Symbols also common in plain text (●◎★ etc.) count only when 3+ appear in one line,
+  // so a sentence like 「途中から●になる」 is not mistaken for AA.
+  const aaChars = /[─━│┃┌┐└┘├┤┬┴┼╋▓░▒█┏┓┗┛┠┨┯┷┿╂┣┫┳┻╀]/;
+  const commonSymbols = /[▀▄■□◆◇○●◎△▽☆★♪♂♀]/g;
   const fullwidthSpaces = /\u3000{2,}/;
   // Consecutive halfwidth katakana / special symbols often in AA
   const structuralPattern = /[|/\\＿＼／｜()（）{}＜＞]{3,}/;
   let aaLineCount = 0;
   for (const line of lines) {
-    if (fullwidthSpaces.test(line) || aaChars.test(line) || structuralPattern.test(line)) {
+    if (
+      fullwidthSpaces.test(line) ||
+      aaChars.test(line) ||
+      structuralPattern.test(line) ||
+      (line.match(commonSymbols)?.length ?? 0) >= 3
+    ) {
       aaLineCount++;
     }
   }
