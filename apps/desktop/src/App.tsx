@@ -16380,7 +16380,7 @@ export default function App() {
                   <button className="title-action-btn response-search-next" onClick={() => jumpToResponseSearchMatch(1)} title="次の一致 (Enter)"><ChevronDown size={14} /></button>
                 </span>
               )}
-              {responseSearchQuery && <button className="title-action-btn" onClick={() => setResponseSearchQuery("")} title="検索クリア"><X size={14} /></button>}
+              {responseSearchQuery && <button className="title-action-btn" onClick={() => { if (responseNavBarForced) { setResponseNavBarForced(false); setResponseSearchQueryTracked(""); } else { setResponseSearchQuery(""); } }} title="検索クリア"><X size={14} /></button>}
               <button
                 className={`response-search-mode-btn${responseSearchMode === "jump" ? " active" : ""}`}
                 onClick={() => changeResponseSearchMode(responseSearchMode === "jump" ? "filter" : "jump")}
