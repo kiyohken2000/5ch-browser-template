@@ -14960,6 +14960,10 @@ export default function App() {
                         if (alreadyOpen && !isActiveTab) {
                           // スレ一覧から選び直すのも新着取得扱いにする。
                           // 新着 0 件なら「ここから新着」と New を消す (isRefresh)。
+                          // openThreadInTab はタブに覚えていた「ここから新着」を戻すが、
+                          // 取得が終わると新着ありなら付け直し、なしなら消すので、
+                          // 戻したままだと線が一瞬見えてから消えていた。取得までは出さない。
+                          setNewResponseStart(null);
                           void fetchResponsesFromCurrent(clickedUrl, { keepSelection: true, isRefresh: true });
                         }
                         // persist read status
