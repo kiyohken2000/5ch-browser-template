@@ -9814,6 +9814,15 @@ export default function App() {
       const board = parts[parts.length - 2] || "";
       const key = parts[parts.length - 1] || "";
       const title = board && key ? `${board}/${key}` : next;
+      // 今のタブのスレを F5 / Ctrl+R で開き直すのは新着取得と同じ扱いにする。
+      // openThreadInTab が isRefresh 付きで取得するので、ここでは重ねて取得しない。
+      // 以前は isRefresh なしの取得も並べて走らせていたため、新着 0 件でも
+      // 「ここから新着」が消えずに残っていた。線は取得が終わるまで出さない。
+      if (threadTabs[activeTabIndex]?.threadUrl === next) {
+        setNewResponseStart(null);
+        openThreadInTab(next, title);
+        return;
+      }
       openThreadInTab(next, title);
       void fetchResponsesFromCurrent(next, { keepSelection: true });
       return;
