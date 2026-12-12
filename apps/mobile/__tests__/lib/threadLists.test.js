@@ -10,6 +10,9 @@ import {
   MAX_KNOWN_BOARDS,
   MAX_MY_POSTS,
   manualReadMarkers,
+  markMyPost,
+  unmarkMyPost,
+  MY_POST_MESSAGE_MAX,
   diffKnownThreads,
   formatPerDay,
   MAX_RECENT_OPENED,
@@ -430,5 +433,59 @@ describe('nextUnreadThread', () => {
   it('控えに無いスレは数えず、無ければ null', () => {
     expect(nextUnreadThread(queue, [])).toBeNull()
     expect(nextUnreadThread(undefined, [])).toBeNull()
+  })
+})
+
+describe('markMyPost / unmarkMyPost', () => {
+  const ref = { threadId: 't', threadUrl: 'u', title: 'スレ' }
+  const posts = [
+    { ...ref, message: 'c', at: 300 },
+    { ...ref, message: 'a', at: 100 },
+  ]
+
+  it('投稿時刻の位置に入れる（新しい順を保つ）', () => {
+    const next = markMyPost(posts, { ...ref, no: 5, message: 'b', at: 200 })
+    expect(next.map((p) => p.at)).toEqual([300, 200, 100])
+    expect(next[1]).toMatchObject({ no: 5, message: 'b', threadId: 't' })
+  })
+
+  it('同じレスの印は置き換える', () => {
+    const once = markMyPost(posts, { ...ref, no: 5, message: 'b', at: 200 })
+    const twice = markMyPost(once, { ...ref, no: 5, message: 'b2', at: 200 })
+    expect(twice.filter((p) => p.no === 5).map((p) => p.message)).toEqual([
+      'b2',
+    ])
+  })
+
+  it('本文は上限で切る', () => {
+    const next = markMyPost([], {
+      ...ref,
+      no: 1,
+      message: 'x'.repeat(MY_POST_MESSAGE_MAX + 10),
+      at: 1,
+    })
+    expect(next[0].message).toHaveLength(MY_POST_MESSAGE_MAX)
+  })
+
+  it('上限を超えても付けたばかりの印は残し、ほかの古いものを捨てる', () => {
+    const full = Array.from({ length: MAX_MY_POSTS }, (_, i) => ({
+      ...ref,
+      message: String(i),
+      at: 1000 - i,
+    }))
+    const next = markMyPost(full, { ...ref, no: 9, message: 'old', at: 1 })
+    expect(next).toHaveLength(MAX_MY_POSTS)
+    expect(next[next.length - 1]).toMatchObject({ no: 9 })
+  })
+
+  it('外すと、そのレスに対応した記録だけを消す', () => {
+    const marked = markMyPost(posts, { ...ref, no: 5, message: 'b', at: 200 })
+    expect(
+      unmarkMyPost(marked, { threadId: 't', at: 200, no: 5 }).map((p) => p.at),
+    ).toEqual([300, 100])
+    // 照合で当たった記録（番号なし）も外せる
+    expect(
+      unmarkMyPost(marked, { threadId: 't', at: 100 }).map((p) => p.at),
+    ).toEqual([300, 200])
   })
 })

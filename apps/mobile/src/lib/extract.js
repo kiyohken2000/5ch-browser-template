@@ -99,23 +99,39 @@ function normalizeText(text) {
 }
 
 /**
- * 自分の書き込みの記録と本文、時刻を突き合わせて、自分のレス番号を返す。
- * 投稿の応答はレス番号を返さないので、**本文が同じで時刻が近いもの**を自分のものとする。
- * 1 つの記録に対応するレスは 1 つだけにする。
+ * 自分の書き込みの記録とレスを対応づける。レス番号 → 記録。
+ *
+ * - レス番号（`no`）を持つ記録（手動で「自分のレスとしてマーク」したもの）はその番号のレス
+ * - それ以外は、投稿の応答がレス番号を返さないので、**本文が同じで時刻が近いもの**
+ *
+ * 1 つの記録に対応するレスは 1 つだけにする。番号付きを先に当てて、照合がそのレスを取らないようにする。
  */
-export function findMyResNumbers(rows, posts) {
-  const mine = new Set()
-  for (const post of posts || []) {
+export function matchMyPosts(rows, posts) {
+  const matched = new Map()
+  const list = posts || []
+  const numbered = new Set(rows.map((row) => row.no))
+  for (const post of list) {
+    if (post.no > 0 && numbered.has(post.no) && !matched.has(post.no)) {
+      matched.set(post.no, post)
+    }
+  }
+  for (const post of list) {
+    if (post.no > 0) continue
     const text = normalizeText(post.message)
     const hit = rows.find((row) => {
-      if (mine.has(row.no)) return false
+      if (matched.has(row.no)) return false
       if (normalizeText(row.plainBody) !== text) return false
       const at = parseResTime(row.date)
       return at !== null && Math.abs(at - post.at) <= MY_POST_WINDOW_MS
     })
-    if (hit) mine.add(hit.no)
+    if (hit) matched.set(hit.no, post)
   }
-  return mine
+  return matched
+}
+
+/** 自分のレス番号。対応づけは `matchMyPosts`。 */
+export function findMyResNumbers(rows, posts) {
+  return new Set(matchMyPosts(rows, posts).keys())
 }
 
 /** 自分のレスを参照しているレス番号。自分自身の返信は含めない。 */

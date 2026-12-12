@@ -98,9 +98,10 @@ import {
 } from 'lib/gestures'
 import {
   extractGroups,
-  findMyResNumbers,
+  matchMyPosts,
   findRepliesToMe,
   idSequences,
+  parseResTime,
 } from 'lib/extract'
 import { HttpError } from 'lib/http'
 import {
@@ -162,6 +163,8 @@ import { addNg, selectNgFilters } from 'slices/ng.slice'
 import { setSetting } from 'slices/settings.slice'
 import {
   markSeen,
+  markMyPost,
+  unmarkMyPost,
   clearReadMarker,
   setReadMarker,
   removeRecentThread,
@@ -642,14 +645,16 @@ export default function Thread({ route, navigation }) {
   )
 
   // 自分のレスは本文と時刻の照合で求める（lib/extract.js）。NG の自動判定からも外す
-  const mineNos = useMemo(
+  // 手動で「自分のレスとしてマーク」した記録はレス番号で当てる
+  const myPostMatches = useMemo(
     () =>
-      findMyResNumbers(
+      matchMyPosts(
         parsedRows,
         myPosts.filter((p) => p.threadId === threadId),
       ),
     [parsedRows, myPosts, threadId],
   )
+  const mineNos = useMemo(() => new Set(myPostMatches.keys()), [myPostMatches])
 
   /**
    * **NG はここで 1 回だけ掛ける。**
@@ -1671,6 +1676,31 @@ export default function Thread({ route, navigation }) {
                 }),
               ),
           }
+    // 他の端末から書いたレスは照合に掛からないので、手で自分のレスにできる（デスクトップ版と同じ）
+    const myPost = myPostMatches.get(no)
+    const myPostItem = myPost
+      ? {
+          label: '自分のレスから外す',
+          run: () =>
+            dispatch(unmarkMyPost({ threadId, at: myPost.at, no: myPost.no })),
+        }
+      : {
+          label: '自分のレスとしてマーク',
+          run: () =>
+            dispatch(
+              markMyPost({
+                threadId,
+                threadUrl,
+                boardUrl,
+                boardName,
+                title,
+                totalCount: ngRows.length,
+                no,
+                message: plainBody,
+                at: parseResTime(menuRow.date) ?? Date.now(),
+              }),
+            ),
+        }
     const top = [
       {
         label: 'このレスに返信',
@@ -1687,6 +1717,7 @@ export default function Thread({ route, navigation }) {
         },
       },
       readMarker,
+      myPostItem,
       {
         label: menuRow.hasAa ? 'AA 表示をやめる' : 'AA として表示',
         run: () => {
@@ -1713,6 +1744,10 @@ export default function Thread({ route, navigation }) {
     threadUrl,
     ngRows.length,
     marker?.lastReadNo,
+    myPostMatches,
+    boardUrl,
+    boardName,
+    title,
     toggleAa,
     imageNg,
     saveRowImages,

@@ -4,6 +4,7 @@ import {
   findMyResNumbers,
   findRepliesToMe,
   idSequences,
+  matchMyPosts,
   parseResTime,
 } from 'lib/extract'
 import { parseBody } from 'lib/body'
@@ -68,6 +69,33 @@ describe('findMyResNumbers', () => {
     expect([
       ...findMyResNumbers(rows, [{ message: ' 一行目 \n二行目\n', at }]),
     ]).toEqual([1])
+  })
+})
+
+describe('matchMyPosts', () => {
+  const at = Date.UTC(2026, 10, 4, 14, 26, 50)
+
+  it('レス番号を持つ記録（手動の印）は本文や時刻に関係なくその番号に当てる', () => {
+    const post = { no: 2, message: '違う本文', at: 0 }
+    const got = matchMyPosts([row(1), row(2)], [post])
+    expect([...got.keys()]).toEqual([2])
+    expect(got.get(2)).toBe(post)
+  })
+
+  it('手動の印を先に当て、照合はそのレスを取らない', () => {
+    const rows = [
+      row(1, { plainBody: 'テスト' }),
+      row(2, { plainBody: 'テスト' }),
+    ]
+    const auto = { message: 'テスト', at }
+    const manual = { no: 1, message: 'テスト', at }
+    const got = matchMyPosts(rows, [auto, manual])
+    expect(got.get(1)).toBe(manual)
+    expect(got.get(2)).toBe(auto)
+  })
+
+  it('まだ取得していないレス番号の印は当てない', () => {
+    expect(matchMyPosts([row(1)], [{ no: 5, message: '', at }]).size).toBe(0)
   })
 })
 

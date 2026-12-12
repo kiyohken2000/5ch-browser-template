@@ -95,6 +95,50 @@ export function pushMyPost(posts, post, max = MAX_MY_POSTS) {
   return [post, ...(posts || [])].slice(0, max)
 }
 
+/** 手動でマークした記録の本文の上限（デスクトップ版の MY_POST_BODY_MAX_LEN と同じ）。 */
+export const MY_POST_MESSAGE_MAX = 2000
+
+/**
+ * 「自分のレスとしてマーク」。他の端末から書いたレスは照合に掛からないので、レス番号を付けて足す。
+ * 時刻はレスの投稿時刻にして、書き込み履歴の並び（新しい順）の該当する位置へ入れる。
+ * 同じレスの印が既にあれば置き換える。
+ */
+export function markMyPost(posts, post, max = MAX_MY_POSTS) {
+  const entry = {
+    ...threadRef(post),
+    no: post.no,
+    message: (post.message || '').slice(0, MY_POST_MESSAGE_MAX),
+    at: post.at,
+  }
+  const rest = (posts || []).filter(
+    (p) => !(p.threadId === entry.threadId && p.no === entry.no),
+  )
+  const at = rest.findIndex((p) => !(p.at > entry.at))
+  const next =
+    at < 0 ? [...rest, entry] : [...rest.slice(0, at), entry, ...rest.slice(at)]
+  // 上限を超えたら古いものから捨てる。付けたばかりの印は捨てない（押しても付かないことになる）
+  while (next.length > max) {
+    const drop =
+      next.lastIndexOf(entry) === next.length - 1
+        ? next.length - 2
+        : next.length - 1
+    next.splice(drop, 1)
+  }
+  return next
+}
+
+/** 「自分のレスから外す」。そのレスに対応した記録（`matchMyPosts` の結果）を消す。 */
+export function unmarkMyPost(posts, { threadId, at, no }) {
+  return (posts || []).filter(
+    (p) =>
+      !(
+        p.threadId === threadId &&
+        p.at === at &&
+        (p.no ?? null) === (no ?? null)
+      ),
+  )
+}
+
 /** 書き込み履歴を、最後に書いた順のスレ一覧にする。 */
 export function postedThreads(posts) {
   const seen = new Set()

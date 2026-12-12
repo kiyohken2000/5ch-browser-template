@@ -389,7 +389,8 @@ KINDS = { threads: 'set', read: 'read', marker: 'window', recent: 'capped', … 
 自分のレスの見分け方が違う。
 
 - デスクトップ: レス番号（`MyPostEntry.no`）
-- モバイル: 本文と時刻の照合（`src/lib/extract.js` の `findMyResNumbers`）。レス番号を持たない
+- モバイル: 本文と時刻の照合（`src/lib/extract.js` の `matchMyPosts`）。レス番号を持たない。
+  ただし「自分のレスとしてマーク」で足した記録は `no` を持ち、照合より先にその番号へ当てる
 
 対応:
 

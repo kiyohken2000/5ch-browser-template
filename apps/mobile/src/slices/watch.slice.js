@@ -24,12 +24,14 @@ import {
   canAddWatch,
   forgetThreadRecords,
   manualReadMarkers,
+  markMyPost as markMyPostIn,
   orderByIds,
   pushMyPost,
   pushRecentThread,
   removePosts,
   removeThread,
   toggleThread,
+  unmarkMyPost as unmarkMyPostIn,
 } from 'lib/threadLists'
 
 export const loadWatch = createAsyncThunk('watch/load', async () => {
@@ -255,6 +257,18 @@ const watchSlice = createSlice({
       persistMyPosts(state)
     },
 
+    /** 「自分のレスとしてマーク」。payload は threadRef + { no, message, at }。 */
+    markMyPost: (state, { payload }) => {
+      state.myPosts = markMyPostIn(state.myPosts, payload)
+      persistMyPosts(state)
+    },
+
+    /** 「自分のレスから外す」。payload は { threadId, at, no }（そのレスに対応した記録）。 */
+    unmarkMyPost: (state, { payload }) => {
+      state.myPosts = unmarkMyPostIn(state.myPosts, payload)
+      persistMyPosts(state)
+    },
+
     clearMyPosts: (state) => {
       state.myPosts = []
       persistMyPosts(state)
@@ -414,6 +428,8 @@ export const {
   toggleFavorite,
   clearReadMarker,
   recordMyPost,
+  markMyPost,
+  unmarkMyPost,
   clearMyPosts,
   removePostedThread,
   forgetThread,
