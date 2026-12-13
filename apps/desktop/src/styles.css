@@ -1084,6 +1084,8 @@ li.fav-drag-over {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
+  /* 理由は .thread-title-cell と同じ */
+  line-height: 1lh;
 }
 .thread-title-clickable {
   cursor: pointer;
@@ -1733,6 +1735,10 @@ li.fav-drag-over {
   max-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* line-height: normal のままだと、日本語フォントに無い字 (レジャン文字「ꤿ」など) を
+     代替フォントで描くときにその上下余白が行の高さに出て、行が縦に伸びる。親の通常の
+     行高 (1lh) に固定すると、選んだフォントの見た目は変えずに伸びだけを止められる。 */
+  line-height: 1lh;
 }
 .thread-title-hover-popup {
   position: fixed;
@@ -3669,6 +3675,8 @@ button.search-history-btn:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* 理由は .thread-title-cell と同じ */
+  line-height: 1lh;
 }
 
 .thread-tab-close {
