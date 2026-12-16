@@ -1,6 +1,8 @@
 //! updater の入口。
 //!
 //! - Windows: Ember と同じフォルダに updater.exe を置いて、Ember を終了した状態で実行する。
+//!   Ember の「バージョン情報」からも `--from-app <pid>` 付きで開かれ、その場合は
+//!   準備が済んでから Ember に終了を頼む。
 //! - macOS: `Ember.app/Contents/MacOS/updater` として同梱してあり、Ember の
 //!   「バージョン情報」から Terminal 経由で起動される。
 //!
@@ -20,8 +22,7 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 enum Outcome {
     UpToDate,
-    /// macOS だけ、更新前に確認を取る (Ember を自動で終了するため)。Windows では使わない
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// Ember を自動で終了するときは、更新前に確認を取る (Windows の直接実行では聞かない)
     Cancelled,
     Updated {
         version: String,
@@ -118,17 +119,31 @@ fn wait_for_enter(prompt: &str) {
     let _ = std::io::stdin().read_line(&mut line);
 }
 
+/// Enter か y で続行、それ以外は中止。読めなかったときは中止側に倒す。
+fn confirm(prompt: &str) -> bool {
+    println!("{prompt}");
+    let mut line = String::new();
+    // 0 バイトは入力が閉じられたということで、Enter ではない
+    if !matches!(std::io::stdin().read_line(&mut line), Ok(n) if n > 0) {
+        return false;
+    }
+    let answer = line.trim().to_ascii_lowercase();
+    answer.is_empty() || answer == "y" || answer == "yes"
+}
+
 #[cfg(not(target_os = "macos"))]
 mod platform {
     use super::*;
 
     use std::fs;
     use std::process::Command;
+    use std::time::Duration;
 
     use ember_updater::{
-        apply_update, asset_url, ensure_dir_writable, ensure_ember_not_running, extract_zip,
-        fetch_metadata, is_newer, parse_metadata, staged_files, verify_download, EMBER_EXE,
-        METADATA_URL,
+        apply_update, asset_url, ensure_dir_writable, ensure_ember_not_running,
+        ensure_ember_present, extract_zip, fetch_metadata, is_newer, parse_from_app,
+        parse_metadata, request_ember_close, staged_files, verify_download,
+        wait_until_ember_replaceable, EMBER_EXE, METADATA_URL,
     };
 
     pub const TARGET_LABEL: &str = "対象フォルダ";
@@ -144,7 +159,13 @@ mod platform {
 
     pub fn run(install_dir: &Path) -> Result<Outcome, UpdateError> {
         // 既存のファイルに触る前に、触れる状態かどうかだけ先に確かめる
-        ensure_ember_not_running(install_dir)?;
+        let from_app = parse_from_app(std::env::args());
+        if from_app.is_some() {
+            // Ember から開かれたので動いていて当然。終了を頼むのは準備が済んでから
+            ensure_ember_present(install_dir)?;
+        } else {
+            ensure_ember_not_running(install_dir)?;
+        }
         ensure_dir_writable(install_dir)?;
 
         println!("更新を確認しています...");
@@ -154,6 +175,15 @@ mod platform {
         }
         let asset = meta.platform_asset()?;
         println!("新しいバージョンがあります: v{}", meta.version);
+        if from_app.is_some() {
+            println!();
+            if !confirm(
+                "更新しますか? Ember を終了してから入れ替えます。\n続けるなら Enter、やめるなら n を入れて Enter:",
+            ) {
+                return Ok(Outcome::Cancelled);
+            }
+            println!();
+        }
 
         // 作業用の一時フォルダ。検証が通るまで既存のファイルには一切触らない
         let work = std::env::temp_dir().join(format!("ember-update-{}", meta.version));
@@ -173,6 +203,12 @@ mod platform {
         println!("  展開方法: {method}");
         let files = staged_files(&staged)?;
 
+        // Ember を止めるのはここまで済んでから。取得や検証で失敗したときに Ember を
+        // 落としてしまわないようにするため
+        if let Some(pid) = from_app {
+            close_ember(install_dir, pid)?;
+        }
+
         println!("ファイルを置き換えています...");
         let backup = install_dir.join(format!("update-backup-{CURRENT_VERSION}"));
         let warnings = apply_update(install_dir, &staged, &files, &backup)?;
@@ -184,6 +220,27 @@ mod platform {
             warnings,
             backup: Some(backup),
         })
+    }
+
+    /// Ember に終了を頼み、置き換えられる状態になるまで待つ。
+    fn close_ember(install_dir: &Path, pid: u32) -> Result<(), UpdateError> {
+        // 確認を待つ間に利用者が自分で閉じていることもある
+        if ensure_ember_not_running(install_dir).is_ok() {
+            return Ok(());
+        }
+        println!("Ember を終了しています...");
+        request_ember_close(pid);
+        if wait_until_ember_replaceable(install_dir, Duration::from_secs(20)) {
+            return Ok(());
+        }
+        println!();
+        wait_for_enter(
+            "Ember を自動で終了できませんでした。Ember を終了してから Enter を押してください。",
+        );
+        if wait_until_ember_replaceable(install_dir, Duration::from_secs(20)) {
+            return Ok(());
+        }
+        ensure_ember_not_running(install_dir)
     }
 
     pub fn launch(install_dir: &Path) -> Result<(), UpdateError> {
@@ -295,16 +352,5 @@ mod platform {
 
     pub fn launch(bundle: &Path) -> Result<(), UpdateError> {
         launch_app(bundle)
-    }
-
-    /// Enter か y で続行、それ以外は中止。読めなかったときは中止側に倒す。
-    fn confirm(prompt: &str) -> bool {
-        println!("{prompt}");
-        let mut line = String::new();
-        if std::io::stdin().read_line(&mut line).is_err() {
-            return false;
-        }
-        let answer = line.trim().to_ascii_lowercase();
-        answer.is_empty() || answer == "y" || answer == "yes"
     }
 }

@@ -1122,11 +1122,13 @@ fn open_external_url(url: String) -> Result<(), String> {
     Err("unsupported platform".to_string())
 }
 
-/// 同梱したアップデータ (`Ember.app/Contents/MacOS/updater`) を Terminal で開く。
+/// 同梱したアップデータを開く。
 ///
-/// Mac は .app がバンドル 1 個なので、Windows のように「exe の隣に updater.exe を置いて
-/// ダブルクリック」という形が取れない。そこでバンドルに同梱して、ここから起動する。
-/// Terminal 越しに開くのは、取得と差し替えの進捗を読めるようにするため (updater は
+/// - macOS: `Ember.app/Contents/MacOS/updater` を Terminal で開く。.app はバンドル 1 個で
+///   「隣に置いてダブルクリック」という形が取れないので、ここが唯一の入口になる。
+/// - Windows: exe の隣の updater.exe を新しいコンソールで開く。直接実行もできる。
+///
+/// コンソール越しに開くのは、取得と差し替えの進捗を読めるようにするため (updater は
 /// コンソールに出力して Enter を待つ作りになっている)。
 ///
 /// Ember の終了・差し替え・再起動は updater 側が行う。こちらは起動して投げるだけで、
@@ -1154,6 +1156,42 @@ fn launch_bundled_updater() -> Result<String, String> {
                 "アップデータを起動できません (open exit {:?})",
                 status.code()
             ));
+        }
+        return Ok(updater.display().to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Stdio;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let exe = std::env::current_exe().map_err(|e| format!("自身の場所を特定できません: {e}"))?;
+        let updater = exe.with_file_name("updater.exe");
+        if !updater.is_file() {
+            return Err(format!(
+                "updater.exe が見つかりません ({})。お手数ですが手動で更新してください",
+                updater.display()
+            ));
+        }
+        // updater.exe を直接 spawn すると Ember の標準入出力を引き継ぐ。updater から起動された
+        // Ember はもう閉じたコンソールのハンドルを持っているので、次の更新で画面に何も
+        // 出なくなりうる。start を挟んで、新しいコンソールの入出力で始めさせる。
+        // パスは環境変数で渡す (コマンド行に直接書くと % や & を含むフォルダで壊れる)。
+        let status = Command::new("cmd")
+            .raw_arg(format!(
+                r#"/D /S /C "start "" "%EMBER_UPDATER%" --from-app {}""#,
+                std::process::id()
+            ))
+            .env("EMBER_UPDATER", &updater)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("アップデータを起動できません: {e}"))?;
+        if !status.success() {
+            return Err(format!("アップデータを起動できません (exit {:?})", status.code()));
         }
         return Ok(updater.display().to_string());
     }

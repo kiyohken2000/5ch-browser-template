@@ -4,7 +4,8 @@
 //! 置き換える。置き換える対象は OS で違う:
 //!
 //! - Windows: Ember を終了した状態で updater.exe を実行すると、同じフォルダのファイルを
-//!   1 つずつ置き換える。
+//!   1 つずつ置き換える。Ember の「バージョン情報」のボタンから開かれたとき
+//!   (`--from-app <pid>`) は Ember が動いたままなので、準備が済んでから終了を頼む。
 //! - macOS: `Ember.app/Contents/MacOS/updater` として同梱してあり、Ember の
 //!   「バージョン情報」から Terminal 経由で起動される。ZIP の中の DMG をマウントして
 //!   `.app` を取り出し、バンドルごと差し替える (バンドルの横にファイルを置けないため、
@@ -26,6 +27,7 @@
 //!    (core-store の resolve_default_data_dir)。フォルダごと入れ替えるとユーザーの
 //!    データを消すので、絶対にそうしないこと。
 //! 4. Ember が実行中、またはフォルダに書き込めないときは何もせず終了する。昇格は試さない。
+//!    Ember から開かれたときだけは終了を頼んで待つが、強制終了はしない。
 
 use std::collections::HashMap;
 use std::fs;
@@ -200,13 +202,8 @@ pub fn verify_download(path: &Path, expected_sha256: &str, expected_size: u64) -
 /// 「書き込み用に開けるか」で判定する (ファイルの中身は変えない)。
 /// 読み取り専用・権限不足もここで弾かれるが、どちらも「進んではいけない」ので同じ扱いにする。
 pub fn ensure_ember_not_running(install_dir: &Path) -> Result<(), UpdateError> {
+    ensure_ember_present(install_dir)?;
     let exe = install_dir.join(EMBER_EXE);
-    if !exe.exists() {
-        return Err(UpdateError::Blocked(format!(
-            "{} が見つかりません。updater.exe は Ember と同じフォルダに置いてください",
-            exe.display()
-        )));
-    }
     match fs::OpenOptions::new().write(true).open(&exe) {
         Ok(f) => {
             drop(f);
@@ -216,6 +213,60 @@ pub fn ensure_ember_not_running(install_dir: &Path) -> Result<(), UpdateError> {
             "{} を書き換えられません。Ember を終了してから実行してください ({e})",
             exe.display()
         ))),
+    }
+}
+
+/// updater の隣に Ember があること。置き場所を間違えたまま進まないために見る。
+pub fn ensure_ember_present(install_dir: &Path) -> Result<(), UpdateError> {
+    let exe = install_dir.join(EMBER_EXE);
+    if !exe.is_file() {
+        return Err(UpdateError::Blocked(format!(
+            "{} が見つかりません。updater.exe は Ember と同じフォルダに置いてください",
+            exe.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Ember から開かれたときに渡される引数。続けて Ember のプロセス ID が来る。
+pub const FROM_APP_ARG: &str = "--from-app";
+
+/// 引数から、呼び出し元の Ember のプロセス ID を取り出す。直接実行されたときは None。
+pub fn parse_from_app(args: impl IntoIterator<Item = String>) -> Option<u32> {
+    let mut args = args.into_iter();
+    args.find(|a| a == FROM_APP_ARG)?;
+    args.next()?.parse().ok().filter(|pid| *pid != 0)
+}
+
+/// Windows 版の Ember に終了を頼む。待たないし、失敗しても何も言わない
+/// (落ちたかどうかは [`wait_until_ember_replaceable`] で別に確かめる)。
+///
+/// `/F` は付けない。付けなければ WM_CLOSE が送られるだけなので ✕ ボタンと同じ終わり方に
+/// なり、ウィンドウ位置などの保存も走る。プロセス ID は使い回されることがあるので、
+/// 実行ファイル名も条件に入れて別のプログラムを閉じないようにする。
+pub fn request_ember_close(pid: u32) {
+    let taskkill = std::env::var("SystemRoot")
+        .map(|root| PathBuf::from(root).join("System32").join("taskkill.exe"))
+        .unwrap_or_else(|_| PathBuf::from(r"C:\Windows\System32\taskkill.exe"));
+    let _ = Command::new(taskkill)
+        .args(["/PID", &pid.to_string(), "/FI"])
+        .arg(format!("IMAGENAME eq {EMBER_EXE}"))
+        .output();
+}
+
+/// Ember が落ちて置き換えられる状態になるまで待つ。待ち時間を使い切ったら false。
+pub fn wait_until_ember_replaceable(install_dir: &Path, max_wait: Duration) -> bool {
+    let step = Duration::from_millis(500);
+    let mut waited = Duration::ZERO;
+    loop {
+        if ensure_ember_not_running(install_dir).is_ok() {
+            return true;
+        }
+        if waited >= max_wait {
+            return false;
+        }
+        std::thread::sleep(step);
+        waited += step;
     }
 }
 
@@ -935,6 +986,28 @@ mod tests {
         assert!(!dir.join(".ember-update-probe").exists());
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn parse_from_app_reads_the_pid() {
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(parse_from_app(args(&["updater.exe", "--from-app", "1234"])), Some(1234));
+        // 直接実行と、値が欠けた・壊れた引数は「Ember からではない」扱いにする
+        assert_eq!(parse_from_app(args(&["updater.exe"])), None);
+        assert_eq!(parse_from_app(args(&["updater.exe", "--from-app"])), None);
+        assert_eq!(parse_from_app(args(&["updater.exe", "--from-app", "x"])), None);
+        assert_eq!(parse_from_app(args(&["updater.exe", "--from-app", "0"])), None);
+    }
+
+    #[test]
+    fn wait_until_ember_replaceable_reports_both_outcomes() {
+        let dir = temp_dir("wait-replaceable");
+        // ember.exe が無いうちは置き換えられる状態とは見なさない
+        assert!(!wait_until_ember_replaceable(&dir, Duration::ZERO));
+        write(&dir.join(EMBER_EXE), "x");
+        assert!(wait_until_ember_replaceable(&dir, Duration::ZERO));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     // --- macOS 版 ---------------------------------------------------------
     // 実機のコマンド任せの部分 (unzip / hdiutil / ditto / pgrep) は外に出してあるので、
     // 「どこを対象にするか」と「退避と巻き戻しの順番」はどの OS でも検証できる。

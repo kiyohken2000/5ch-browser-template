@@ -309,8 +309,9 @@ npm run dev
 更新用の小さなコンソールアプリ (`crates/updater/`)。バージョン判定・取得・検証は共通で、
 置き換える対象だけが OS で違う。
 
-- **Windows**: ZIP に `updater.exe` を同梱。Ember 本体に入口は無く、ユーザーが Ember を
-  終了してから `updater.exe` を実行する運用。
+- **Windows**: ZIP に `updater.exe` を同梱。新しい版があるとき、バージョン情報の「更新する」から
+  `launch_bundled_updater` コマンドが `--from-app <pid>` 付きで開き、準備が済んでから Ember に
+  終了を頼む。Ember を終了してから `updater.exe` を直接実行してもよい。
 - **macOS**: `Ember.app/Contents/MacOS/updater` として sidecar (`externalBin`) で同梱。
   .app はバンドル 1 個で隣にファイルを置けないので、「バージョン情報」→「アップデートを
   確認」から `launch_bundled_updater` コマンドが `open -a Terminal` で開く。

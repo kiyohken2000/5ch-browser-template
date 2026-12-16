@@ -1851,10 +1851,10 @@ try {
   console.log("smoke-ui: double-click read marker leaves no selection ok");
 
   // --- about dialog ---
-  // 「アップデートを確認」は Mac のバンドルに同梱した updater を開くボタン。Mac 以外では
-  // 出してはいけない (Windows は exe の隣の updater.exe を直接実行してもらう形なので、
-  // アプリ内から起動する入口は無い)。スモークは Windows と Linux の両方で回るので、
-  // 期待する側は App.tsx と同じ userAgent 判定で選ぶ
+  // 「アップデートを確認」は Mac だけに常に出すボタン。Windows の「更新する」は新しい版が
+  // あるときだけなので、更新確認が走らないこのページでは出ない (出る側は下の別ケースで見る)。
+  // スモークは Windows と Linux の両方で回るので、期待する側は App.tsx と同じ
+  // userAgent 判定で選ぶ
   await (await page.$('.menu-item:has-text("ヘルプ")')).click();
   await new Promise((r) => setTimeout(r, 100));
   await page.click('.menu-dropdown button:has-text("バージョン情報")');
@@ -1870,7 +1870,7 @@ try {
   await page.click(".lightbox-overlay .settings-header button");
   await new Promise((r) => setTimeout(r, 100));
   assert(!(await page.$(".lightbox-overlay .settings-panel")), "the about dialog should close");
-  console.log("smoke-ui: the bundled updater button is mac-only ok");
+  console.log("smoke-ui: the always-on updater button is mac-only ok");
 
   // --- font size setting ---
   const viewMenuItem = await page.$('.menu-item:has-text("表示")');
@@ -5501,6 +5501,69 @@ try {
     );
     await emptyTabs.close();
     console.log("smoke-ui: restored tabs render from the thread cache, never the placeholder ok");
+  }
+
+  // Windows の「更新する」。新しい版があるときだけ出て、押すと同梱のアップデータを開く。
+  // Linux 版には updater を同梱していないので出してはいけない。
+  {
+    const openAboutOnUpdate = async (hasUpdate) => {
+      const p = await context.newPage();
+      await p.addInitScript((arg) => {
+        localStorage.setItem("desktop.uiJsonMigrated.v1", "1");
+        window.__updaterLaunches = 0;
+        window.__TAURI_INTERNALS__ = {
+          transformCallback: (cb) => cb,
+          invoke: (cmd) => {
+            if (cmd === "check_for_updates") {
+              return Promise.resolve({
+                currentVersion: "9.9.8",
+                latestVersion: arg.hasUpdate ? "9.9.9" : "9.9.8",
+                hasUpdate: arg.hasUpdate,
+                releasedAt: null,
+                downloadPageUrl: "https://example.com/",
+                currentPlatformKey: "windows-x64",
+                currentPlatformAsset: null,
+              });
+            }
+            if (cmd === "launch_bundled_updater") {
+              window.__updaterLaunches += 1;
+              return Promise.resolve("updater.exe");
+            }
+            return Promise.reject(new Error("smoke stub: " + cmd));
+          },
+        };
+      }, { hasUpdate });
+      await p.goto(targetUrl, { waitUntil: "load" });
+      await p.waitForSelector(".status-bar");
+      // 新しい版があるときは起動時にダイアログが自動で開く。無いときはメニューから開く
+      if (!hasUpdate) {
+        await new Promise((r) => setTimeout(r, 300));
+        await p.click('.menu-item:has-text("ヘルプ")');
+        await p.click('.menu-dropdown button:has-text("バージョン情報")');
+      }
+      await p.waitForSelector(".lightbox-overlay .settings-panel", { timeout: 3000 });
+      return p;
+    };
+    const updateButton = '.lightbox-overlay .about-updater-button:has-text("更新する")';
+
+    const latestPage = await openAboutOnUpdate(false);
+    assert(!(await latestPage.$(updateButton)), "the update button should stay hidden on the latest version");
+    await latestPage.close();
+
+    const outdatedPage = await openAboutOnUpdate(true);
+    const isWindowsUa = await outdatedPage.evaluate(() => /Windows/.test(navigator.userAgent));
+    assert(
+      !!(await outdatedPage.$(updateButton)) === isWindowsUa,
+      `the update button should ${isWindowsUa ? "" : "not "}be shown when an update exists`,
+    );
+    if (isWindowsUa) {
+      await outdatedPage.click(updateButton);
+      await outdatedPage.waitForSelector(".lightbox-overlay .settings-panel", { state: "detached", timeout: 3000 });
+      const launches = await outdatedPage.evaluate(() => window.__updaterLaunches);
+      assert(launches === 1, `the update button should launch the updater once, got ${launches}`);
+    }
+    await outdatedPage.close();
+    console.log("smoke-ui: the update button launches the bundled updater on windows ok");
   }
 
   // 同じ本文の連投 NG。行頭のアンカーと空白だけが違う同じ長文が 3 回 (>>2 / >>3 / >>5) と、

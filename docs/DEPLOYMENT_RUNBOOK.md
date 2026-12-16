@@ -212,9 +212,13 @@ npx wrangler pages deploy dist --project-name ember-5ch --branch main --commit-d
 Windows ZIP と macOS の `.app` に同梱しているアップデータの仕様。実装は `crates/updater/`。
 バージョン判定・取得・検証は共通で、置き換える対象だけが OS で違う。
 
-- **Windows の使い方**: **Ember を終了してから** `updater.exe` を実行する。新しい版があれば
-  ZIP を取得・検証して同じフォルダのファイルを置き換え、Enter で Ember を起動し直す。
-  Ember 本体に入口は無い（ボタンも設定も無い）。
+- **Windows の使い方**: 入口は 2 つ。どちらも ZIP を取得・検証して同じフォルダの
+  ファイルを置き換え、Enter で Ember を起動し直す。
+  - アプリの「ヘルプ」→「バージョン情報」→「更新する」（新しい版があるときだけ出る）。
+    `launch_bundled_updater` が `updater.exe --from-app <pid>` を新しいコンソールで開く。
+    updater は確認を取り、取得・検証・展開が終わってから `taskkill`（`/F` なし＝✕ ボタンと
+    同じ WM_CLOSE）で Ember に終了を頼む。20 秒で落ちなければ手動終了を促す。
+  - **Ember を終了してから** `updater.exe` を直接実行する。
 - **macOS の使い方**: アプリの「ヘルプ」→「バージョン情報」→「アップデートを確認」。
   `Ember.app/Contents/MacOS/updater` として sidecar (`externalBin`) で同梱してあり、
   `launch_bundled_updater` コマンドが `open -a Terminal` でそれを開く。.app はバンドル
@@ -230,7 +234,7 @@ Windows ZIP と macOS の `.app` に同梱しているアップデータの仕�
   既読・NG・スレキャッシュ・ログが exe の隣の `data` に入る (core-store の
   `resolve_default_data_dir`)。フォルダごと入れ替えるとユーザーのデータが消える。
 - 旧ファイルは `update-backup-<旧バージョン>/` へ退避する。途中で失敗したら全部戻す。
-- Ember 実行中・書き込み不可のときは何もせず終了する（昇格は試さない）。
+- 書き込み不可のとき、直接実行で Ember が実行中のときは何もせず終了する（昇格は試さない）。
 - `updater.exe` 自身も置き換える（実行中の exe でも rename は通る）。それだけ失敗した
   場合は更新を巻き戻さず、警告を出して続ける。
 

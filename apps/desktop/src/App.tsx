@@ -7724,15 +7724,14 @@ export default function App() {
     await invoke("open_external_url", { url: updateResult.downloadPageUrl });
   };
 
-  // Mac だけに出すアップデータの起動。Mac は .app がバンドル 1 個で、Windows のように
-  // exe の隣に updater.exe を置いてダブルクリックという形が取れないので、バンドルに
-  // 同梱したアップデータをここから Terminal 越しに開く。確認・取得・差し替え・再起動は
-  // すべてアップデータ側が行うので、こちらは起動して投げるだけ。
+  // 同梱のアップデータの起動 (Mac は Terminal、Windows は新しいコンソールで開く)。
+  // 確認・取得・Ember の終了・差し替え・再起動はすべてアップデータ側が行うので、
+  // こちらは起動して投げるだけ。
   const launchBundledUpdater = async () => {
     if (!isTauriRuntime()) return;
     try {
       await invoke<string>("launch_bundled_updater");
-      setStatus("アップデータを起動しました。Terminal の表示に従ってください");
+      setStatus(`アップデータを起動しました。${isMacPlatform ? "Terminal " : "開いた画面"}の表示に従ってください`);
       setAboutOpen(false);
     } catch (error) {
       console.warn("launch_bundled_updater failed", error);
@@ -18169,12 +18168,16 @@ export default function App() {
               <div style={{ fontSize: "0.85em", color: updateResult?.hasUpdate ? "#cc3300" : "var(--sub)", marginTop: 4 }}>
                 {updateProbe === "running..." ? "更新確認中..." : updateResult ? (updateResult.hasUpdate ? `新しいバージョンがあります: v${updateResult.latestVersion}` : `最新版です (v${currentVersion})`) : ""}
               </div>
-              {/* Windows のアップデータは ZIP に同梱した updater.exe で、アプリからは起動しない。
-                  置いてあることに気づかない人がいるので、新しい版があるときに案内する。 */}
+              {/* Windows は ZIP に同梱した updater.exe を開く。Linux 版には同梱していない */}
               {updateResult?.hasUpdate && !isMacPlatform && !isLinuxPlatform && isTauriRuntime() && (
-                <div style={{ fontSize: "0.8em", color: "var(--sub)", lineHeight: 1.5 }}>
-                  Ember を終了してから、Ember.exe と同じフォルダにある updater.exe を実行すると更新できます
-                </div>
+                <button
+                  className="about-updater-button"
+                  onClick={() => void launchBundledUpdater()}
+                  title="同梱のアップデータを開きます。確認のうえ Ember を終了し、最新版に入れ替えます"
+                  style={{ marginTop: 4 }}
+                >
+                  更新する
+                </button>
               )}
               {isMacPlatform && isTauriRuntime() && (
                 <button
@@ -19025,7 +19028,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>236項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>237項目</span></div>
               </fieldset>
               </>)}
             </div>
