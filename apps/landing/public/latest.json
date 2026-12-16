@@ -1,16 +1,16 @@
 {
-  "version": "0.0.371",
-  "released_at": "2026-12-13T18:21:01+09:00",
-  "download_page_url": "https://github.com/kiyohken2000/5ch-browser-template/releases/tag/v0.0.371",
+  "version": "0.0.372",
+  "released_at": "2026-12-16T10:29:05+09:00",
+  "download_page_url": "https://github.com/kiyohken2000/5ch-browser-template/releases/tag/v0.0.372",
   "platforms": {
     "windows-x64": {
-      "sha256": "d2db786f499419eebc5e7b3b2bb63f91a77dc974fe849e42a429a3a30f0afe23",
-      "size": 26933271,
+      "sha256": "ca0b5541270f9bd8865debaca2e2521934104be6fa6fe70f9c749ad368cce006",
+      "size": 26930501,
       "filename": "ember-win-x64.zip"
     },
     "macos-arm64": {
-      "sha256": "0a9e625b9161fadd28e8842ad041434c6db081391abe4da66554f4c33ba7a822",
-      "size": 11054693,
+      "sha256": "e7f04989b3af6f13c5a95bee281fa137780434775e246f1afce32ba335691988",
+      "size": 11054246,
       "filename": "ember-mac-arm64.zip"
     }
   }
