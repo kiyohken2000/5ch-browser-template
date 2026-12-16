@@ -15,11 +15,11 @@ fi
 echo "[1/7] Update main"
 git -C "$ROOT_DIR" pull --ff-only
 
-# Xcode / CLT 27.2 の SDK でリンクすると、dyld が読み込めない Mach-O
+# Xcode / CLT 27.2・27.3 の SDK でリンクすると、dyld が読み込めない Mach-O
 # ("mis-aligned LINKEDIT string pool") が出来ることがある。proc-macro が壊れれば
 # ビルドが止まるが、updater が壊れてもビルドは成功してしまうので、既定の SDK が
 # 該当する場合はインストール済みの別の SDK に切り替える。
-BROKEN_SDK_VERSIONS=("27.2")
+BROKEN_SDK_VERSIONS=("27.2" "27.3")
 
 sdk_version() {
   /usr/libexec/PlistBuddy -c "Print :Version" "$1/SDKSettings.plist" 2>/dev/null || true
