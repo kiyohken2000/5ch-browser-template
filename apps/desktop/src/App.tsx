@@ -12501,6 +12501,15 @@ export default function App() {
     favorites.boards.forEach((b) => put(b.url, b.boardName));
     return map;
   }, [boardCategories, favorites.boards]);
+  // スレタイ欄のツールチップ。横幅で切れたスレタイの全文と、どの板のスレかを出す
+  const activeThreadTooltip = useMemo(() => {
+    const tab = threadTabs[activeTabIndex];
+    if (!tab) return "";
+    const boardUrl = getBoardUrlFromThreadUrl(tab.threadUrl);
+    const board = boardTitleByUrl.get(normalizeBoardUrlKey(boardUrl))
+      ?? (boardUrl.split("/").filter(Boolean).pop() || "");
+    return board ? `（${board}）${tab.title}` : tab.title;
+  }, [threadTabs, activeTabIndex, boardTitleByUrl]);
   // ステータスバー左端に出す「今スレ一覧に出しているもの」の名前。板一覧を隠していても
   // 何の板を見ているか分かるようにする。フィルタ表示中はフィルタ名を出す
   const statusBoardLabel = useMemo(() => {
@@ -15036,11 +15045,11 @@ export default function App() {
         }} style={{ '--fs-delta': `${responsesFontSize - 12}px`, display: responsePaneHidden ? "none" : undefined } as React.CSSProperties}>
           {activeTabIndex >= 0 && activeTabIndex < threadTabs.length && (
             <div className="thread-title-bar">
-              <span className="thread-title-text" title={threadTabs[activeTabIndex].title}>
+              <span className="thread-title-text" title={activeThreadTooltip}>
                 {titleClickRefresh ? (
                   <span
                     className="thread-title-clickable"
-                    title={`クリックでスレ一覧を更新: ${getBoardUrlFromThreadUrl(threadTabs[activeTabIndex].threadUrl)}`}
+                    title={`${activeThreadTooltip}\nクリックでスレ一覧を更新`}
                     onClick={() => {
                       const boardUrl = getBoardUrlFromThreadUrl(threadTabs[activeTabIndex].threadUrl);
                       if (showCachedOnly) { setShowCachedOnly(false); setCachedThreadList([]); }
@@ -18160,6 +18169,13 @@ export default function App() {
               <div style={{ fontSize: "0.85em", color: updateResult?.hasUpdate ? "#cc3300" : "var(--sub)", marginTop: 4 }}>
                 {updateProbe === "running..." ? "更新確認中..." : updateResult ? (updateResult.hasUpdate ? `新しいバージョンがあります: v${updateResult.latestVersion}` : `最新版です (v${currentVersion})`) : ""}
               </div>
+              {/* Windows のアップデータは ZIP に同梱した updater.exe で、アプリからは起動しない。
+                  置いてあることに気づかない人がいるので、新しい版があるときに案内する。 */}
+              {updateResult?.hasUpdate && !isMacPlatform && !isLinuxPlatform && isTauriRuntime() && (
+                <div style={{ fontSize: "0.8em", color: "var(--sub)", lineHeight: 1.5 }}>
+                  Ember を終了してから、Ember.exe と同じフォルダにある updater.exe を実行すると更新できます
+                </div>
+              )}
               {isMacPlatform && isTauriRuntime() && (
                 <button
                   className="about-updater-button"
@@ -19009,7 +19025,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>235項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>236項目</span></div>
               </fieldset>
               </>)}
             </div>

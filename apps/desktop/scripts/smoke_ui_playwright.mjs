@@ -8654,6 +8654,36 @@ try {
   }
   console.log("smoke-ui: a long thread title adds no horizontal scrollbar ok");
 
+  // スレタイ欄のツールチップは「（板名）スレタイ全文」。「スレタイクリックでスレ一覧を
+  // 更新」が ON だと内側の span の title が勝つので、そちらでも全文が読めることを見る。
+  // 板一覧に無い板は板の ID を出す。
+  for (const [board, clickRefresh, label] of [
+    ["software", false, "ソフトウェア"],
+    ["software", true, "ソフトウェア"],
+    ["unknownboard", true, "unknownboard"],
+  ]) {
+    const tipPage = await context.newPage();
+    await tipPage.addInitScript((arg) => {
+      localStorage.setItem("desktop.uiJsonMigrated.v1", "1");
+      localStorage.setItem("desktop.layoutPrefs.v1", JSON.stringify({ restoreSession: true, titleClickRefresh: arg.clickRefresh }));
+      localStorage.setItem("desktop.boardCategories.v1", JSON.stringify([
+        { categoryName: "PC等", boards: [{ boardName: "ソフトウェア", url: "https://egg.5ch.io/software/" }] },
+      ]));
+      localStorage.setItem("desktop.threadTabs.v1", JSON.stringify({
+        tabs: [{ threadUrl: `https://egg.5ch.io/test/read.cgi/${arg.board}/1700000000/`, title: "5chブラウザ Ember", locked: true }],
+        activeIndex: 0,
+      }));
+    }, { board, clickRefresh });
+    await tipPage.goto(targetUrl, { waitUntil: "load" });
+    const tipSelector = clickRefresh ? ".thread-title-clickable" : ".thread-title-text";
+    await tipPage.waitForSelector(tipSelector);
+    const tip = await tipPage.$eval(tipSelector, (el) => el.getAttribute("title"));
+    const expectedTip = `（${label}）5chブラウザ Ember${clickRefresh ? "\nクリックでスレ一覧を更新" : ""}`;
+    assert(tip === expectedTip, `the thread title tooltip should be ${JSON.stringify(expectedTip)}, got ${JSON.stringify(tip)}`);
+    await tipPage.close();
+  }
+  console.log("smoke-ui: the thread title tooltip shows the board and full title ok");
+
   // 縦積み (板一覧が上に移る幅) でタブを並べたとき、アプリ全体に横スクロールバーが
   // 出ないこと。.shell に列の指定が無いと暗黙の auto 列が中身の最大幅まで広がり、
   // 縦積みでは .layout が flex になって列幅の縛りも消えるので、横に並んだタブの
