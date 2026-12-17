@@ -4603,6 +4603,10 @@ export default function App() {
   const [searchHistoryDropdown, setSearchHistoryDropdown] = useState<{ type: "thread" | "response" } | null>(null);
   const [searchHistoryMenu, setSearchHistoryMenu] = useState<{ x: number; y: number; type: "thread" | "response"; word: string } | null>(null);
   const searchHistoryMenuRef = useRef<HTMLDivElement>(null);
+  // 左ペインの「最近読んだスレ」「最近書き込んだスレ」の行の右クリックメニュー。
+  // 行末のゴミ箱は重なって出るスクロールバーに隠れる環境があるので、同じ操作をここにも置く。
+  const [recentThreadMenu, setRecentThreadMenu] = useState<{ x: number; y: number; kind: "opened" | "posted"; threadUrl: string; title: string } | null>(null);
+  const recentThreadMenuRef = useRef<HTMLDivElement>(null);
   const [authConfig, setAuthConfig] = useState<AuthConfig>({
     upliftEmail: "", upliftPassword: "", beEmail: "", bePassword: "", autoLoginBe: false, autoLoginUplift: false,
   });
@@ -9929,6 +9933,7 @@ export default function App() {
   useMenuReclamp(imageContextMenu, setImageContextMenu, imageContextMenuRef);
   useMenuReclamp(youtubeContextMenu, setYoutubeContextMenu, youtubeContextMenuRef);
   useMenuReclamp(searchHistoryMenu, setSearchHistoryMenu, searchHistoryMenuRef);
+  useMenuReclamp(recentThreadMenu, setRecentThreadMenu, recentThreadMenuRef);
 
   const markThreadRead = (threadId: number, value: boolean) => {
     setThreadReadMap((prev) => ({ ...prev, [threadId]: value }));
@@ -14054,6 +14059,7 @@ export default function App() {
         setBeMenu(null);
         setSearchHistoryDropdown(null);
         setSearchHistoryMenu(null);
+        setRecentThreadMenu(null);
         setResponseReloadMenuOpen(false);
         setThreadFilterMenuOpen(false);
         setImageContextMenu(null);
@@ -14782,6 +14788,12 @@ export default function App() {
                                 openThreadInTab(rt.threadUrl, rt.title);
                                 setStatus(`loading recent thread: ${rt.title}`);
                               }}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const p = clampMenuPosition(e.clientX, e.clientY, 160, 30);
+                                setRecentThreadMenu({ x: p.x, y: p.y, kind: "opened", threadUrl: rt.threadUrl, title: rt.title });
+                              }}
                               title={rt.threadUrl}
                             >
                               <span
@@ -14866,6 +14878,12 @@ export default function App() {
                               onClick={() => {
                                 openThreadInTab(rt.threadUrl, rt.title);
                                 setStatus(`loading recent posted thread: ${rt.title}`);
+                              }}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const p = clampMenuPosition(e.clientX, e.clientY, 160, 30);
+                                setRecentThreadMenu({ x: p.x, y: p.y, kind: "posted", threadUrl: rt.threadUrl, title: rt.title });
                               }}
                               title={rt.threadUrl}
                             >
@@ -17889,6 +17907,20 @@ export default function App() {
           }}>スレ立て履歴を表示</button>
         </div>
       )}
+      {recentThreadMenu && (
+        <div ref={recentThreadMenuRef} className="thread-menu recent-thread-menu" style={{ left: recentThreadMenu.x, top: recentThreadMenu.y }} onClick={(e) => e.stopPropagation()}>
+          <button onClick={() => {
+            if (recentThreadMenu.kind === "opened") {
+              removeRecentOpenedThread(recentThreadMenu.threadUrl);
+              setStatus(`履歴から削除: ${recentThreadMenu.title}`);
+            } else {
+              removeRecentPostedThread(recentThreadMenu.threadUrl);
+              setStatus(`書き込み履歴から削除: ${recentThreadMenu.title}`);
+            }
+            setRecentThreadMenu(null);
+          }}>{recentThreadMenu.kind === "opened" ? "履歴から削除" : "書き込み履歴から削除"}</button>
+        </div>
+      )}
       {searchHistoryMenu && (
         <div ref={searchHistoryMenuRef} className="thread-menu" style={{ left: searchHistoryMenu.x, top: searchHistoryMenu.y }} onClick={(e) => e.stopPropagation()}>
           <button onClick={() => { removeSearchHistory(searchHistoryMenu.type, searchHistoryMenu.word); setSearchHistoryMenu(null); }}>削除</button>
@@ -19028,7 +19060,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>237項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>238項目</span></div>
               </fieldset>
               </>)}
             </div>

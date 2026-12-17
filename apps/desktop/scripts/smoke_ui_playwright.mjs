@@ -7535,6 +7535,88 @@ try {
     console.log("smoke-ui: recent thread histories clear in bulk ok");
   }
 
+  // 「最近読んだスレ」「最近書き込んだスレ」の行は右クリックからも 1 件ずつ消せる。
+  // 行末のゴミ箱はスクロールバーが重なって出る環境で押せないことがあるため。
+  // 一方の履歴から消しても、もう一方の履歴には残ること。
+  {
+    const SAME = "https://mao.5ch.io/test/read.cgi/ngt/4300000001/";
+    const RECENT_OPENED = [
+      { threadUrl: SAME, title: "右クリック削除A", boardUrl: "https://mao.5ch.io/ngt/", updatedAt: 2 },
+      { threadUrl: "https://mao.5ch.io/test/read.cgi/ngt/4300000002/", title: "右クリック残すB", boardUrl: "https://mao.5ch.io/ngt/", updatedAt: 1 },
+    ];
+    const RECENT_POSTED = [
+      { threadUrl: SAME, title: "右クリック削除A", boardUrl: "https://mao.5ch.io/ngt/", updatedAt: 2 },
+    ];
+    const menuPage = await context.newPage();
+    await menuPage.addInitScript((arg) => {
+      localStorage.setItem("desktop.uiJsonMigrated.v1", "1");
+      localStorage.setItem("desktop.boardPaneTab.v1", "fav-threads");
+      localStorage.setItem("desktop.favRecentExpanded.v1", "1");
+      localStorage.setItem("desktop.favRecentPostedExpanded.v1", "1");
+      localStorage.setItem("desktop.recentOpenedThreads.v1", arg.opened);
+      localStorage.setItem("desktop.recentPostedThreads.v1", arg.posted);
+    }, { opened: JSON.stringify(RECENT_OPENED), posted: JSON.stringify(RECENT_POSTED) });
+    await menuPage.goto(targetUrl, { waitUntil: "load" });
+    await menuPage.waitForSelector(".fav-threads-list");
+    await new Promise((r) => setTimeout(r, 600));
+
+    const [openedCat, postedCat] = await menuPage.$$(".board-category");
+    const titles = async (cat) => cat.$$eval(".recent-thread-item .fav-thread-title", (els) => els.map((el) => (el.textContent || "").trim()));
+    const openMenuOn = async (cat, title) => {
+      const rows = await cat.$$(".recent-thread-item .board-item");
+      for (const row of rows) {
+        const t = await row.$eval(".fav-thread-title", (el) => (el.textContent || "").trim());
+        if (t === title) {
+          await row.scrollIntoViewIfNeeded();
+          await row.click({ button: "right" });
+          await menuPage.waitForSelector(".recent-thread-menu");
+          return;
+        }
+      }
+      throw new Error(`row not found: ${title}`);
+    };
+
+    // 右クリックしただけではスレを開かず、メニューを閉じれば何も消えない。
+    const tabsBefore = (await menuPage.$$(".thread-tab")).length;
+    await openMenuOn(openedCat, "右クリック残すB");
+    assert((await menuPage.$$(".thread-tab")).length === tabsBefore, "right-clicking a recent row must not open the thread");
+    await menuPage.click(".fav-search");
+    await new Promise((r) => setTimeout(r, 150));
+    assert(!(await menuPage.$(".recent-thread-menu")), "clicking elsewhere should close the recent row menu");
+    assert((await titles(openedCat)).length === 2, "closing the menu must keep every row");
+
+    await openMenuOn(openedCat, "右クリック削除A");
+    const label = await menuPage.$eval(".recent-thread-menu button", (el) => (el.textContent || "").trim());
+    assert(label === "履歴から削除", `the recently read menu should offer 履歴から削除, got ${label}`);
+    await menuPage.click(".recent-thread-menu button");
+    await new Promise((r) => setTimeout(r, 200));
+    assert(!(await menuPage.$(".recent-thread-menu")), "the menu should close after deleting");
+    const openedLeft = await titles(openedCat);
+    assert(openedLeft.length === 1 && openedLeft[0] === "右クリック残すB", `only the clicked row should go, got ${JSON.stringify(openedLeft)}`);
+    const openedStored = JSON.parse(await menuPage.evaluate(() => localStorage.getItem("desktop.recentOpenedThreads.v1") || "[]"));
+    assert(openedStored.length === 1 && !openedStored.some((t) => t.threadUrl === SAME), "the deletion should be persisted");
+    assert((await titles(postedCat)).length === 1, "deleting from the read history must keep the posted history");
+
+    await openMenuOn(postedCat, "右クリック削除A");
+    const postedLabel = await menuPage.$eval(".recent-thread-menu button", (el) => (el.textContent || "").trim());
+    assert(postedLabel === "書き込み履歴から削除", `the recently posted menu should offer 書き込み履歴から削除, got ${postedLabel}`);
+    await menuPage.click(".recent-thread-menu button");
+    await new Promise((r) => setTimeout(r, 200));
+    assert((await titles(postedCat)).length === 0, "the posted row should be removed from the menu");
+    assert((await titles(openedCat)).length === 1, "deleting from the posted history must keep the read history");
+
+    // 行末のゴミ箱はスクロールバーと重ならないよう、右端から離れていること。
+    await (await openedCat.$(".recent-thread-item")).hover();
+    const gap = await openedCat.$eval(".recent-thread-item", (li) => {
+      const btn = li.querySelector(".recent-thread-remove");
+      return btn ? li.getBoundingClientRect().right - btn.getBoundingClientRect().right : -1;
+    });
+    assert(gap >= 14, `the row trash icon should stay clear of an overlay scrollbar, gap=${gap}`);
+
+    await menuPage.close();
+    console.log("smoke-ui: recent thread rows delete from the context menu ok");
+  }
+
   // --- 全タブ更新 ---
   // 開いているタブを 1 本ずつ順番に更新する。検査するのは:
   //  - 直列で回ること (同時接続をしない。並列になると 5ch 側へ負荷が集中する)

@@ -2845,12 +2845,14 @@ button.search-history-btn:hover {
 }
 
 .recent-thread-item .board-item {
-  padding-right: 22px;
+  padding-right: 34px;
 }
 
+/* 行末のゴミ箱は右端から 16px 空ける。Windows 11 (スクロールバー常時表示がオフ) や
+   macOS ではスクロールバーが中身の上に重なって出るので、端に置くと隠れてクリックできない。 */
 .recent-thread-remove {
   position: absolute;
-  right: 4px;
+  right: 16px;
   top: 50%;
   transform: translateY(-50%);
   display: none;
@@ -2880,7 +2882,7 @@ button.search-history-btn:hover {
 
 .recent-category-clear {
   position: absolute;
-  right: 4px;
+  right: 16px;
   top: 50%;
   transform: translateY(-50%);
   display: none;
