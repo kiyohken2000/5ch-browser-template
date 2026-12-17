@@ -158,7 +158,7 @@ describe('同じスレの通知をまとめて既読にする', () => {
   })
 
   it('保存した履歴でも同じスレがまとめて既読になる', async () => {
-    mockStore['notifyHistory.v1'] = list.map((h) => ({ ...h, at: NOW }))
+    mockStore['notifyHistory.v1'] = list.map((h) => ({ ...h, at: Date.now() }))
     const next = await markThreadHistoryRead(['a2'])
     const read = Object.fromEntries(next.map((h) => [h.id, h.read]))
     expect(read).toEqual({ a1: true, b1: false, a2: true, a3: true, n1: false })
