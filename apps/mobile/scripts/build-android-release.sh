@@ -19,6 +19,11 @@ pick_java_home() {
   candidates+=("/Applications/Android Studio.app/Contents/jbr/Contents/Home")
   candidates+=("$(/usr/libexec/java_home -v 21 2>/dev/null || true)")
   candidates+=("$(/usr/libexec/java_home -v 17 2>/dev/null || true)")
+  # Gradle が自動でダウンロードした JDK (Android Studio の JBR が 25 以上になっても使える)
+  local gradle_jdk
+  for gradle_jdk in "$HOME"/.gradle/jdks/*/*/Contents/Home "$HOME"/.gradle/jdks/*/Contents/Home; do
+    [ -d "$gradle_jdk" ] && candidates+=("$gradle_jdk")
+  done
   local home major
   for home in "${candidates[@]}"; do
     [ -n "$home" ] && [ -x "$home/bin/java" ] || continue
@@ -27,6 +32,7 @@ pick_java_home() {
       echo "$home"
       return 0
     fi
+    echo "[build-android-release] 使えない JDK ($major): $home" >&2
   done
   return 1
 }
