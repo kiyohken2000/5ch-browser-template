@@ -828,6 +828,9 @@ const UI_ZOOM_KEY = "desktop.uiZoom.v1";
 // window.innerWidth をそのまま比べると画面が狭くなくても縦積みになってしまう。
 // 倍率を掛け戻すと倍率 1 のときの幅に戻るので、それで判定する。
 const NARROW_LAYOUT_MAX_WIDTH = 980;
+// 川型は自分で選ぶレイアウトなので、3 列が収まる幅 (各ペインの最小幅の合計 約652px) が
+// あるうちは縦積みにしない。OS の拡大率が高い環境では、最大化しても 980px を下回る。
+const NARROW_LAYOUT_MAX_WIDTH_RIVER = 700;
 const UI_ZOOM_OPTIONS: { value: number; label: string }[] = [
   { value: 0.8, label: "最小" },
   { value: 0.9, label: "小" },
@@ -3566,10 +3569,12 @@ export default function App() {
   // 上げてもレイアウトは変わらない。
   // 分割線のドラッグ軸 (横 / 縦) もこれで決まるので、CSS クラスだけでなく
   // state としても持つ。
+  const [paneLayoutMode, setPaneLayoutMode] = useState<PaneLayoutMode>("classic");
   const [narrowLayout, setNarrowLayout] = useState(false);
   useEffect(() => {
     const apply = () => {
-      const narrow = window.innerWidth * uiZoom <= NARROW_LAYOUT_MAX_WIDTH;
+      const maxWidth = paneLayoutMode === "river" ? NARROW_LAYOUT_MAX_WIDTH_RIVER : NARROW_LAYOUT_MAX_WIDTH;
+      const narrow = window.innerWidth * uiZoom <= maxWidth;
       document.documentElement.classList.toggle("narrow-layout", narrow);
       document.body.classList.toggle("narrow-layout", narrow);
       setNarrowLayout(narrow);
@@ -3577,7 +3582,7 @@ export default function App() {
     apply();
     window.addEventListener("resize", apply);
     return () => window.removeEventListener("resize", apply);
-  }, [uiZoom]);
+  }, [uiZoom, paneLayoutMode]);
   const [tabWidth, setTabWidth] = useState<TabWidthPref>(() => {
     try {
       return localStorage.getItem(TAB_WIDTH_KEY) === "narrow" ? "narrow" : "normal";
@@ -4489,7 +4494,6 @@ export default function App() {
       : {};
   const boardPaneShownPx = clamp(boardPanePx, MIN_BOARD_PANE_PX, Math.max(MIN_BOARD_PANE_PX, paneMaxPx.board));
   const threadPaneShownPx = clamp(threadPanePx, MIN_THREAD_PANE_PX, Math.max(MIN_THREAD_PANE_PX, paneMaxPx.thread));
-  const [paneLayoutMode, setPaneLayoutMode] = useState<PaneLayoutMode>("classic");
   const [boardPaneHidden, setBoardPaneHidden] = useState(false);
   const [threadPaneHidden, setThreadPaneHidden] = useState(false);
   // レス表示ペイン (スレッド窓) を畳む。スレ一覧を全面で眺めたいとき用。
@@ -7869,7 +7873,8 @@ export default function App() {
             createdAt: created,
           };
         })
-      : fallbackThreadItems
+      // アプリ本体では板を開くまで空のままにする (見本の行を実在のスレと誤解させない)
+      : isTauriRuntime() ? [] : fallbackThreadItems
   );
   const normalizedThreadItems = threadItems.map((t) => ({
     ...t,
@@ -19060,7 +19065,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>238項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>240項目</span></div>
               </fieldset>
               </>)}
             </div>

@@ -2020,7 +2020,28 @@ try {
   await page.setViewportSize({ width: 853, height: 1280 });
   await new Promise((r) => setTimeout(r, 250));
   await assertStacked("classic");
+  // 川型は 3 列が収まる幅があれば縦積みにしない (OS の拡大率が高いと 980px を下回る)
   await layoutToggle.click();
+  for (const width of [853, 731]) {
+    await page.setViewportSize({ width, height: 800 });
+    await new Promise((r) => setTimeout(r, 250));
+    const river = await page.evaluate(() => {
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return {
+        narrow: document.documentElement.classList.contains("narrow-layout"),
+        boards: box(".pane.boards"),
+        threads: box(".pane.threads"),
+        responses: box(".pane.responses"),
+      };
+    });
+    assert(!river.narrow, `river at ${width}px should keep three columns`);
+    assert(river.boards.right <= river.threads.left + 1 && river.threads.right <= river.responses.left + 1,
+      `river at ${width}px should place panes side by side, got ${JSON.stringify(river)}`);
+    assert(river.responses.width >= 300 && river.responses.right <= width + 1,
+      `river at ${width}px should keep a usable responses pane on screen, got ${JSON.stringify(river.responses)}`);
+  }
+  console.log("smoke-ui: river layout at high display scaling ok");
+  await page.setViewportSize({ width: 690, height: 1280 });
   await new Promise((r) => setTimeout(r, 250));
   await assertStacked("river");
   await layoutToggle.click(); // 通常レイアウトへ戻す
@@ -9767,6 +9788,24 @@ try {
     assert(await isAbone(5), "turning 自分除外 off should apply the NG word to my own response");
     await p.close();
     console.log("smoke-ui: ng skips my own posts unless the entry includes them ok");
+  }
+
+  // アプリ本体 (Tauri) では、板を開く前のスレ一覧に見本の行を出さない
+  {
+    const p = await context.newPage();
+    await p.addInitScript(() => {
+      window.__TAURI_INTERNALS__ = {
+        transformCallback: (cb) => cb,
+        invoke: (cmd) => Promise.reject(new Error("smoke stub: " + cmd)),
+      };
+    });
+    await p.goto(targetUrl, { waitUntil: "load" });
+    await p.waitForSelector(".pane.threads thead th");
+    await new Promise((r) => setTimeout(r, 500));
+    const titles = await p.$$eval(".pane.threads tbody .thread-title-cell", (els) => els.map((el) => el.textContent));
+    assert(titles.length === 0, `the app should start with an empty thread list, got ${JSON.stringify(titles)}`);
+    await p.close();
+    console.log("smoke-ui: no sample threads inside the app ok");
   }
 
   console.log("smoke-ui: ok");
