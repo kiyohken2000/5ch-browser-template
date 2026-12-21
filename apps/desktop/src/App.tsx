@@ -1581,6 +1581,25 @@ const parseThreadPath = (url: string): { board: string; key: string; mountPath: 
   }
   return null;
 };
+// スレ URL の末尾に付いたレス番号 (`.../<key>/26`, `/26-30`, `/26-`, `/26n`) を取り出す。
+// 押したリンクのレスへ飛ばすのに使う。`l50` (最新 50 件) や番号の無い URL は null。
+const parseThreadResponseNo = (url: string): number | null => {
+  try {
+    const u = new URL(rewrite5chNet(url));
+    const parts = u.pathname.split("/").filter(Boolean);
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i] === "test" && parts[i + 1] === "read.cgi" && parts[i + 2] && parts[i + 3]) {
+        const m = (parts[i + 4] ?? "").match(/^(\d+)(?:-\d*)?n?$/);
+        if (!m) return null;
+        const no = Number(m[1]);
+        return Number.isFinite(no) && no >= 1 ? no : null;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+};
 // レス本文のリンクをアプリ内のタブで開く掲示板。ここに無いホストのスレ URL は外部ブラウザで開く。
 // 末尾一致はドット区切りで見る (evil5ch.io を通さない)。板一覧の表示切り替えとは関係なく、
 // 利用者がリンクを押したときだけ開く。
@@ -5854,7 +5873,9 @@ export default function App() {
   // (右クリック→「最新の情報に更新」) 直後や、起動時のタブ復元後はアクティブタブ以外の
   // キャッシュが空なのでここを通る。SQLite のスレキャッシュを先に描いて栞と読書位置を
   // 戻してから更新をかけ、ネットワーク取得を待つ空白期間を作らない。
-  const activateTabFromStore = (url: string) => {
+  // ignoreMarker: レス番号付きのリンクから開いたときは、そのレスへの位置を先に保存して
+  // あるので、「ここまで読んだ」からの再開より優先させる。
+  const activateTabFromStore = (url: string, opts?: { ignoreMarker?: boolean }) => {
     const bm = loadBookmark(url);
     const savedNo = loadScrollPos(url);
     // 選択の更新はレス差し替えと同じバッチで行う。先に選択だけ変えると前のタブのレス一覧に
@@ -5878,7 +5899,7 @@ export default function App() {
         try {
           const rows = JSON.parse(json) as ThreadResponseItem[];
           if (rows.length > 0) {
-            markerNo = readMarkerResumeNo(url, rows, readMarker);
+            markerNo = opts?.ignoreMarker ? null : readMarkerResumeNo(url, rows, readMarker);
             setFetchedResponses(rows);
             setSelectedResponse(markerNo ?? bm ?? 1);
             tabCacheRef.current.set(url, {
@@ -5896,14 +5917,29 @@ export default function App() {
       // (タブを切り替えたら新着が付く挙動を維持する)。keepSelection で復元した読書位置を
       // 保ったまま、新着があればその先頭へ寄る。マーカーから開いたときだけは、新着へ
       // 飛ばすとマーカーの手前の未読を飛ばしてしまうので寄せない (New ボタンは出る)。
-      void fetchResponsesFromCurrent(url, restored ? { keepSelection: true, skipNewJump: markerNo != null } : undefined);
+      void fetchResponsesFromCurrent(url, restored ? { keepSelection: true, skipNewJump: markerNo != null || !!opts?.ignoreMarker } : undefined);
     }).catch((e) => {
       console.warn("load_thread_cache failed", e);
       void fetchResponsesFromCurrent(url);
     });
   };
 
-  const openThreadInTab = (url: string, title: string) => {
+  // レス番号付きのスレ URL (…/26 など) から開くときに、そのレスを読書位置・栞として
+  // 先に保存する。どの開き方 (新規タブ・SQLite キャッシュからの復元・取得後の復元) も
+  // 保存済みの読書位置へ戻るので、ここで書いておけば対象のレスに着地する。
+  // >>1 は先頭表示にしたいので、saveScrollPos (1 以下は保存しない) を通さず直接書く。
+  const storeJumpTarget = (url: string, no: number) => {
+    threadScrollPositions.current[url] = no;
+    try {
+      localStorage.setItem(SCROLL_POS_KEY, JSON.stringify(threadScrollPositions.current));
+    } catch (e) {
+      console.warn("scroll position save failed", e);
+    }
+    saveBookmark(url, no);
+  };
+
+  const openThreadInTab = (url: string, title: string, opts?: { jumpToNo?: number | null }) => {
+    const jumpNo = opts?.jumpToNo != null && opts.jumpToNo >= 1 ? opts.jumpToNo : null;
     setResponseSearchQuery("");
     // 自動開閉中はここでスレ一覧を畳むので、スレッド窓を出しておかないと両方消えて
     // 空のウィンドウになる。自動開閉を切っているときは畳んだままにして、
@@ -5921,7 +5957,9 @@ export default function App() {
       if (existingIndex === activeTabIndex) {
         setThreadUrl(url);
         setLocationInput(url);
-        void fetchResponsesFromCurrent(url, { keepSelection: true, isRefresh: true });
+        // 今見ているスレの別のレスへのリンク。新着ジャンプで引き戻さない。
+        if (jumpNo != null) selectResponseAndScroll(jumpNo);
+        void fetchResponsesFromCurrent(url, { keepSelection: true, isRefresh: true, skipNewJump: jumpNo != null });
         return;
       }
       if (activeTabIndex >= 0 && activeTabIndex < threadTabs.length) {
@@ -5937,15 +5975,22 @@ export default function App() {
       }
       setActiveTabIndex(existingIndex);
       clearTabNewCount(url);
+      if (jumpNo != null) storeJumpTarget(url, jumpNo);
       const cached = tabCacheRef.current.get(url);
       if (cached && cached.responses.length > 0) {
         setFetchedResponses(cached.responses);
-        const bm = loadBookmark(url);
-        setSelectedResponse(bm ?? cached.selectedResponse);
         setNewResponseStart(cached.newResponseStart ?? null);
-        scrollToResponseNo(cached.scrollResponseNo ?? loadScrollPos(url));
+        if (jumpNo != null) {
+          cached.scrollResponseNo = jumpNo;
+          cached.selectedResponse = jumpNo;
+          selectResponseAndScroll(jumpNo);
+        } else {
+          const bm = loadBookmark(url);
+          setSelectedResponse(bm ?? cached.selectedResponse);
+          scrollToResponseNo(cached.scrollResponseNo ?? loadScrollPos(url));
+        }
       } else {
-        activateTabFromStore(url);
+        activateTabFromStore(url, { ignoreMarker: jumpNo != null });
       }
       setThreadUrl(url);
       setLocationInput(url);
@@ -5963,6 +6008,7 @@ export default function App() {
       saveBookmark(curUrl, selectedResponse);
     }
     setNewResponseStart(null);
+    if (jumpNo != null) storeJumpTarget(url, jumpNo);
     const newTabs = [...threadTabs, { threadUrl: url, title }];
     setThreadTabs(newTabs);
     setActiveTabIndex(newTabs.length - 1);
@@ -9796,7 +9842,7 @@ export default function App() {
     // (末尾の l50 や 1-100 付きの URL で別タブになるのも防げる)。
     const parsedThreadPath = parseThreadPath(next);
     if (parsedThreadPath) {
-      openThreadInTab(normalizeThreadUrl(next), `${parsedThreadPath.board}/${parsedThreadPath.key}`);
+      openThreadInTab(normalizeThreadUrl(next), `${parsedThreadPath.board}/${parsedThreadPath.key}`, { jumpToNo: parseThreadResponseNo(next) });
       return;
     }
     applyLocationToThread();
@@ -15442,7 +15488,7 @@ export default function App() {
                   const inAppUrl = url ? inAppThreadUrl(url) : null;
                   const parsedLink = inAppUrl ? parseThreadPath(inAppUrl) : null;
                   if (inAppUrl && parsedLink) {
-                    openThreadInTab(inAppUrl, `${parsedLink.board}/${parsedLink.key}`);
+                    openThreadInTab(inAppUrl, `${parsedLink.board}/${parsedLink.key}`, { jumpToNo: url ? parseThreadResponseNo(url) : null });
                     return;
                   }
                   // タッチではホバーで出せないので、画像URLのタップをプレビューに割り当てる。
@@ -19065,7 +19111,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>240項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>241項目</span></div>
               </fieldset>
               </>)}
             </div>

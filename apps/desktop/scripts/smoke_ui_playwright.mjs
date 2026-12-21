@@ -2124,6 +2124,83 @@ try {
     console.log("smoke-ui: body links to kenmo / eddibb / 5ch threads open in a tab ok");
   }
 
+  // --- レス番号付きのスレ URL (…/26) から開くと、そのレスへ移動する ---
+  {
+    const clickBodyLink = async (href) => {
+      await page.evaluate((h) => {
+        const body = document.querySelector(".response-scroll .response-body");
+        if (!body) return;
+        const a = document.createElement("a");
+        a.className = "body-link smoke-injected-link";
+        a.setAttribute("href", h);
+        a.textContent = h;
+        body.appendChild(a);
+        a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        a.remove();
+      }, href);
+      await new Promise((r) => setTimeout(r, 300));
+    };
+    // 今見ているスレの別のレスへのリンク: その場でそのレスを選択して移動する
+    const activeUrl = await page.$eval(".address-input", (el) => el.value);
+    const targetNo = await page.$$eval(".response-scroll .response-block", (els) =>
+      Number(els[Math.min(6, els.length - 1)]?.getAttribute("data-response-no") ?? 0));
+    assert(/\/test\/read\.cgi\/[^/]+\/[^/]+\/$/.test(activeUrl) && targetNo > 1,
+      `need an open thread with responses for the jump test, got ${activeUrl} / ${targetNo}`);
+    await page.$eval(".response-scroll", (el) => { el.scrollTop = 0; });
+    await clickBodyLink(`${activeUrl}${targetNo}`);
+    await new Promise((r) => setTimeout(r, 500));
+    const selectedNo = await page.$eval(".response-scroll .response-block.selected", (el) => Number(el.getAttribute("data-response-no")));
+    assert(selectedNo === targetNo, `a link to >>${targetNo} of the open thread should select it, got ${selectedNo}`);
+    const landed = await page.evaluate((no) => {
+      const c = document.querySelector(".response-scroll");
+      const el = c?.querySelector(`[data-response-no="${no}"]`);
+      if (!c || !el) return null;
+      // スレの末尾付近のレスはそれ以上スクロールできず、上端まで来ないことがある
+      const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 2;
+      return { offset: Math.round(el.getBoundingClientRect().top - c.getBoundingClientRect().top), atBottom, scrollTop: c.scrollTop };
+    }, targetNo);
+    assert(landed !== null && landed.scrollTop > 0 && (Math.abs(landed.offset) <= 2 || (landed.atBottom && landed.offset > 0)),
+      `the linked response should be scrolled to the top, got ${JSON.stringify(landed)}`);
+    // 新しく開くスレ: 読書位置と栞がリンクのレス番号になる (開いた後の復元がそこへ着地する)
+    const stored = (url) => page.evaluate((u) => {
+      const pos = JSON.parse(localStorage.getItem("desktop.scrollPositions.v1") || "{}");
+      const bm = JSON.parse(localStorage.getItem("desktop.bookmarks.v1") || "{}");
+      return { pos: pos[u] ?? null, bm: bm[u] ?? null };
+    }, url);
+    const jumpCases = [
+      ["https://lavender.5ch.io/test/read.cgi/keiba/1797749127/26", "https://lavender.5ch.io/test/read.cgi/keiba/1797749127/", 26],
+      ["https://mao.5ch.io/test/read.cgi/ngt/1700000021/5-10", "https://mao.5ch.io/test/read.cgi/ngt/1700000021/", 5],
+      ["https://mao.5ch.io/test/read.cgi/ngt/1700000022/l50", "https://mao.5ch.io/test/read.cgi/ngt/1700000022/", null],
+    ];
+    for (const [href, normalized, expected] of jumpCases) {
+      await clickBodyLink(href);
+      const s = await stored(normalized);
+      assert(s.pos === expected && s.bm === expected,
+        `opening ${href} should store read position ${expected}, got ${JSON.stringify(s)}`);
+    }
+    // アドレスバーから開いても同じ
+    const addr = await page.$(".address-input");
+    await addr.fill("https://mao.5ch.io/test/read.cgi/ngt/1700000023/42");
+    await addr.press("Enter");
+    await new Promise((r) => setTimeout(r, 300));
+    const sAddr = await stored("https://mao.5ch.io/test/read.cgi/ngt/1700000023/");
+    assert(sAddr.pos === 42 && sAddr.bm === 42, `the address bar should also jump to the response, got ${JSON.stringify(sAddr)}`);
+    for (const name of ["keiba/1797749127", "ngt/1700000021", "ngt/1700000022", "ngt/1700000023"]) {
+      const handles = await page.$$(".thread-tab:not(.placeholder)");
+      for (const handle of handles) {
+        const title = await handle.$eval(".thread-tab-title", (el) => el.textContent?.trim() ?? "").catch(() => "");
+        if (title !== name) continue;
+        const close = await handle.$(".thread-tab-close");
+        if (close) {
+          await close.click();
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        break;
+      }
+    }
+    console.log("smoke-ui: links with a response number jump to that response ok");
+  }
+
   // --- NG thread title menu ---
   // right-click first thread row to get context menu
   await page.evaluate(() => {
