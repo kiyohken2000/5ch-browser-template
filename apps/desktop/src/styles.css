@@ -1424,6 +1424,23 @@ li.fav-drag-over {
   pointer-events: auto;
   z-index: 62;
 }
+/* 返信ツリー。字下げ幅は App.tsx が段数から決める。幅と高さも inline 指定 */
+.reply-tree-row {
+  padding: 4px 6px;
+  border-left: 2px solid transparent;
+}
+.reply-tree-child {
+  border-left-color: rgba(128, 128, 128, 0.4);
+}
+.reply-tree-focus {
+  background: rgba(0, 102, 204, 0.12);
+  border-left-color: #0066cc;
+}
+.reply-tree-note {
+  padding: 6px;
+  font-size: calc(11px + var(--fs-delta, 0px));
+  color: var(--sub);
+}
 .hover-preview {
   position: fixed;
   top: 0;
@@ -4638,7 +4655,7 @@ a.imgur-album-more {
 }
 
 .back-ref-trigger {
-  cursor: default;
+  cursor: pointer;
   color: #0066cc;
   font-size: 11px;
   margin-left: 4px;

@@ -9720,6 +9720,118 @@ try {
     }
   }
 
+  // --- 返信ツリー: ▼N のクリックとレスメニューから、前後の流れを字下げで出す ---
+  {
+    const TREE_THREAD = "https://mao.5ch.io/test/read.cgi/ngt/8888888888/";
+    const p = await context.newPage();
+    await p.addInitScript((thread) => {
+      localStorage.setItem("desktop.uiJsonMigrated.v1", "1");
+      localStorage.setItem("desktop.layoutPrefs.v1", JSON.stringify({ restoreSession: true, responseBodyBottomPad: true }));
+      localStorage.setItem("desktop.threadTabs.v1", JSON.stringify({ tabs: [{ threadUrl: thread, title: "ツリーのスレ" }], activeIndex: 0 }));
+      const bodies = [
+        "起点",
+        "&gt;&gt;1 返信A",
+        "無関係",
+        "&gt;&gt;2 返信Aへの返信",
+        "&gt;&gt;1 返信B",
+        "&gt;&gt;4 hideword",
+        "&gt;&gt;6 隠れたレスへの返信",
+        "&gt;&gt;4 aboneword",
+        // 空白なしの <br> の次が数字。>>52 と読み違えると 5 の返信から漏れる
+        "&gt;&gt;5<br>2行目が数字",
+      ];
+      const rows = bodies.map((body, i) => ({
+        responseNo: i + 1, name: "名無し", mail: "", dateAndId: `2026/11/10(火) 00:00:0${i}.00 ID:tree000${i}`, body,
+      }));
+      window.__TAURI_INTERNALS__ = {
+        transformCallback: (cb) => cb,
+        invoke: (cmd, args) => {
+          if (cmd === "load_layout_prefs") return Promise.resolve(localStorage.getItem("desktop.layoutPrefs.v1") || "");
+          if (cmd === "save_layout_prefs" || cmd === "save_thread_cache" || cmd === "save_ng_filters") return Promise.resolve(null);
+          if (cmd === "load_read_status") return Promise.resolve({});
+          if (cmd === "load_thread_cache") return Promise.resolve(args.threadUrl === thread ? JSON.stringify(rows) : null);
+          if (cmd === "fetch_thread_responses_command") return new Promise(() => {});
+          if (cmd === "load_ng_filters") {
+            return Promise.resolve({
+              words: [
+                { value: "hideword", mode: "hide", addedAt: Date.now() },
+                { value: "aboneword", mode: "abone", addedAt: Date.now() },
+              ],
+              ids: [], names: [], thread_words: [],
+            });
+          }
+          return Promise.reject(new Error("smoke stub: " + cmd));
+        },
+      };
+    }, TREE_THREAD);
+    await p.goto(targetUrl, { waitUntil: "load" });
+    await p.waitForSelector(".response-scroll [data-response-no]");
+    await new Promise((r) => setTimeout(r, 900));
+
+    const treeRows = () => p.$$eval(".reply-tree-popup .reply-tree-row", (els) =>
+      els.map((el) => `${el.dataset.treeNo}:${el.dataset.treeDepth}${el.classList.contains("reply-tree-focus") ? "*" : ""}`).join(" "));
+    const block = (no) => `.response-scroll .response-block[data-response-no="${no}"]`;
+
+    // 親 (1) → 起点 (2) → 返信。5 は 1 への別の返信なので出ない。NG 非表示の 6 は出さず、
+    // その返信の 7 は 6 の段に詰める。
+    await p.hover(`${block(2)} .back-ref-trigger`);
+    await p.waitForSelector(".back-ref-popup", { timeout: 3000 });
+    assert(!(await p.$(".reply-tree-popup")), "hovering ▼N should keep showing the flat list, not the tree");
+    await p.click(`${block(2)} .back-ref-trigger`);
+    await p.waitForSelector(".reply-tree-popup", { timeout: 3000 });
+    assert(!(await p.$(".back-ref-popup")), "the tree should replace the hover list");
+    const fromBadge = await treeRows();
+    assert(fromBadge === "1:0 2:1* 4:2 7:3 8:3", `unexpected reply tree from ▼N: ${fromBadge}`);
+    const treeText = await p.$eval(".reply-tree-popup", (el) => el.textContent || "");
+    assert(!treeText.includes("hideword") && !treeText.includes("aboneword") && treeText.includes("あぼーん"),
+      `NG bodies must not be readable through the tree, got ${treeText}`);
+    const box = await p.$eval(".reply-tree-popup", (el) => {
+      const b = el.getBoundingClientRect();
+      return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: window.innerWidth, h: window.innerHeight };
+    });
+    assert(box.l >= 0 && box.t >= 0 && box.r <= box.w && box.b <= box.h, `the tree should stay inside the viewport, got ${JSON.stringify(box)}`);
+
+    // ツリーの中のアンカーは今までどおりホバーでたどれ、外れても閉じるのは子だけ
+    await p.hover('.reply-tree-popup [data-tree-no="4"] .anchor-ref');
+    await p.waitForSelector(".nested-popup", { timeout: 3000 });
+    await p.mouse.move(5, 5);
+    await new Promise((r) => setTimeout(r, 300));
+    assert(!(await p.$(".nested-popup")), "leaving should close the child popup of the tree");
+    assert(await p.$(".reply-tree-popup"), "the tree should stay open when the mouse leaves");
+    // ツリーの中の ▼N を押すと、そのレスを起点に開き直す
+    await p.click('.reply-tree-popup [data-tree-no="1"] .popup-back-ref');
+    await new Promise((r) => setTimeout(r, 200));
+    const refocused = await treeRows();
+    assert(refocused === "1:0* 2:1 4:2 7:3 8:3 5:1 9:2", `▼N inside the tree should re-root it, got ${refocused}`);
+    await p.keyboard.press("Escape");
+    await new Promise((r) => setTimeout(r, 150));
+    assert(!(await p.$(".reply-tree-popup")), "Escape should close the tree");
+
+    // メニューからも開ける。外側のクリックで閉じる
+    const openFromMenu = async (no) => {
+      await p.click(`${block(no)} .response-no`);
+      await p.waitForSelector(".response-menu", { timeout: 3000 });
+      await p.click(".response-menu-reply-tree");
+      await new Promise((r) => setTimeout(r, 200));
+    };
+    await openFromMenu(5);
+    const fromMenu = await treeRows();
+    assert(fromMenu === "1:0 5:1* 9:2", `unexpected reply tree from the menu: ${fromMenu}`);
+    await p.mouse.click(5, 5);
+    await new Promise((r) => setTimeout(r, 150));
+    assert(!(await p.$(".reply-tree-popup")), "clicking outside should close the tree");
+    // 返信が付いていないレス (▼N が無い) からも、さかのぼって見られる
+    await openFromMenu(9);
+    const fromLeaf = await treeRows();
+    assert(fromLeaf === "1:0 5:1 9:2*", `unexpected reply tree from a leaf response: ${fromLeaf}`);
+    await p.keyboard.press("Escape");
+    // つながりが無いレスでは開かない
+    await openFromMenu(3);
+    assert(!(await p.$(".reply-tree-popup")), "a response without relations should not open a tree");
+    await p.close();
+    console.log("smoke-ui: reply tree popup ok");
+  }
+
   // 「!」(既読が上) で並べたあと、スレ一覧フィルタを ON -> OFF すると、ヘッダは「!」の
   // ままなのに既読が上に来なくなるという報告の回帰用。並び順はスナップショット比較で
   // キャッシュしていて、既読マップ (キーは「今表示しているリストでの index + 1」) が

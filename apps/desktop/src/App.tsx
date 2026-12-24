@@ -1757,6 +1757,49 @@ const threadAgeColor = (createdAt: number): string | undefined => {
   return undefined;
 };
 
+// 返信ツリー (▼N のクリック / レスメニュー)。親をさかのぼった列 → 起点 → 返信すべてを、
+// 深さ優先で字下げ付きの 1 本の列にする。モバイル版の lib/replyTree.js と同じ規則。
+const REPLY_TREE_MAX_DEPTH = 5;
+const REPLY_TREE_MAX_ROWS = 200;
+const REPLY_TREE_MAX_ANCESTORS = 30;
+type ReplyTreeRow = { no: number; depth: number; focus: boolean };
+const buildReplyTree = (
+  focusNo: number,
+  parentOf: (no: number) => number | undefined,
+  repliesOf: (no: number) => number[],
+  isHidden: (no: number) => boolean,
+): { rows: ReplyTreeRow[]; truncated: boolean } => {
+  const rows: ReplyTreeRow[] = [];
+  let truncated = false;
+  // 親は必ず自分より前のレスなので、さかのぼりは循環しない
+  const ancestors: number[] = [];
+  let parent = parentOf(focusNo);
+  while (parent !== undefined && ancestors.length < REPLY_TREE_MAX_ANCESTORS) {
+    ancestors.unshift(parent);
+    parent = parentOf(parent);
+  }
+  const seen = new Set<number>([...ancestors, focusNo]);
+  // NG で隠れたレスは行にせず、その先の返信は段を詰めて残す
+  const add = (no: number, depth: number, focus: boolean): number => {
+    if (isHidden(no)) return depth;
+    rows.push({ no, depth: Math.min(depth, REPLY_TREE_MAX_DEPTH), focus });
+    return depth + 1;
+  };
+  const addReplies = (no: number, depth: number) => {
+    for (const child of repliesOf(no)) {
+      if (truncated) return;
+      if (child <= no || seen.has(child)) continue;
+      if (rows.length >= REPLY_TREE_MAX_ROWS) { truncated = true; return; }
+      seen.add(child);
+      addReplies(child, add(child, depth, false));
+    }
+  };
+  let depth = 0;
+  for (const no of ancestors) depth = add(no, depth, false);
+  addReplies(focusNo, add(focusNo, depth, true));
+  return { rows, truncated };
+};
+
 const getAnchorIds = (el: HTMLElement): number[] => {
   const anchors = el.dataset.anchors;
   if (anchors) return anchors.split(",").map(Number).filter((n) => n > 0);
@@ -4395,6 +4438,9 @@ export default function App() {
   const beMenuRef = useRef<HTMLDivElement>(null);
   const anchorPopupCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [backRefPopup, setBackRefPopup] = useState<{ x: number; y: number; anchorTop: number; anchorBottom: number; responseIds: number[]; z?: number } | null>(null);
+  // 返信ツリー。ホバーではなくクリックで開き、マウスが離れても閉じない (Esc か外側のクリックで閉じる)。
+  const [treePopup, setTreePopup] = useState<{ x: number; anchorTop: number; anchorBottom: number; focusNo: number; z: number } | null>(null);
+  const treePopupScrollRef = useRef<HTMLDivElement>(null);
   // レス系ポップアップを出す側 (上/下) と、その側に収まる高さを決める。下に maxH 分の空きがなく
   // 上のほうが広ければ上に出す。どちらに出すにしても空きより高くはしない (中をスクロールさせる) ので、
   // 参照数の多いレスや小さいウィンドウでも画面外にはみ出さない。
@@ -4429,6 +4475,7 @@ export default function App() {
     setBackRefPopup(null);
     setNestedPopups([]);
     setIdPopup(null);
+    setTreePopup(null);
   };
   // ポップアップは開いた順に z を採番しているので、z の大小で親子を判定できる。
   // メイン本文から開いた最初のポップアップは z 未指定 (= 0) の根。
@@ -8737,26 +8784,27 @@ export default function App() {
     return rows;
   }, [ngAiCandidates, ngAiRules, responseItems]);
   useEffect(() => {
-    popupsOpenRef.current = !!idPopup || !!anchorPopup || !!backRefPopup || nestedPopups.length > 0;
+    popupsOpenRef.current = !!idPopup || !!anchorPopup || !!backRefPopup || !!treePopup || nestedPopups.length > 0;
     if (!popupsOpenRef.current) {
       popupTopZRef.current = 610;
     }
-  }, [idPopup, anchorPopup, backRefPopup, nestedPopups]);
+  }, [idPopup, anchorPopup, backRefPopup, treePopup, nestedPopups]);
   // タッチ操作中はポップアップが自分では閉じないので、外側を触ったら閉じる。
   // トリガー自体のタップは除外する (閉じてから開き直しになるのを避ける)。
+  // 返信ツリーはマウス操作でも自分では閉じないので、同じ扱いにする。
   useEffect(() => {
-    if (!touchMode) return;
-    if (!idPopup && !anchorPopup && !backRefPopup && nestedPopups.length === 0) return;
+    if (!touchMode && !treePopup) return;
+    if (!idPopup && !anchorPopup && !backRefPopup && !treePopup && nestedPopups.length === 0) return;
     const onDown = (e: PointerEvent) => {
       const t = e.target as HTMLElement | null;
       if (!t || typeof t.closest !== "function") return;
       if (t.closest(".anchor-popup, .id-popup, .hover-preview, .thread-menu")) return;
-      if (t.closest(".anchor-ref, .back-ref-trigger, .response-id-cell, .image-gallery-resno")) return;
+      if (touchMode && t.closest(".anchor-ref, .back-ref-trigger, .response-id-cell, .image-gallery-resno")) return;
       closeAllPopups();
     };
     window.addEventListener("pointerdown", onDown, true);
     return () => window.removeEventListener("pointerdown", onDown, true);
-  }, [touchMode, idPopup, anchorPopup, backRefPopup, nestedPopups]);
+  }, [touchMode, idPopup, anchorPopup, backRefPopup, treePopup, nestedPopups]);
   useEffect(() => { myPostsRef.current = myPosts; }, [myPosts]);
 
   useEffect(() => {
@@ -8845,7 +8893,7 @@ export default function App() {
         if (r.responseNo <= seen) continue;
         // 自分の書き込みそのものは通知しない (自分で自分にレスした場合)
         if (myNos.has(r.responseNo)) continue;
-        const plain = decodeHtmlEntities(r.body.replace(/<[^>]+>/g, ""));
+        const plain = decodeHtmlEntities(r.body.replace(/<[^>]+>/g, " "));
         let hit = false;
         for (const m of plain.matchAll(/>>?(\d+)/g)) {
           if (myNos.has(Number(m[1]))) { hit = true; break; }
@@ -8974,7 +9022,7 @@ export default function App() {
     if (myPostNos.size === 0) return new Set<number>();
     const set = new Set<number>();
     for (const r of responseItems) {
-      const plain = decodeHtmlEntities(r.text.replace(/<[^>]+>/g, ""));
+      const plain = decodeHtmlEntities(r.text.replace(/<[^>]+>/g, " "));
       const refs = plain.matchAll(/>>?(\d+)/g);
       for (const m of refs) {
         if (myPostNos.has(Number(m[1]))) { set.add(r.id); break; }
@@ -9249,7 +9297,8 @@ export default function App() {
       if (!carr.includes(from)) carr.push(from);
     };
     for (const r of responseItems) {
-      const plain = decodeHtmlEntities(r.text.replace(/<[^>]+>/g, ""));
+      // タグは空白にする。空文字で消すと「>>2<br>2万円」が >>22 に化ける
+      const plain = decodeHtmlEntities(r.text.replace(/<[^>]+>/g, " "));
       // comma-separated >>N,M,... or >N,M,...
       for (const m of plain.matchAll(/>>?(\d+(?:[,、]\d+)+)/g)) {
         for (const n of m[1].split(/[,、]/)) addRef(Number(n), r.id);
@@ -9678,7 +9727,11 @@ export default function App() {
   // ポップアップの中のアンカー / ▼N / ID をタップでもたどれるようにする。
   const handlePopupChainClick = (ev: ReactMouseEvent, nestedLevel?: number) => {
     handlePopupImageClick(ev);
-    if (!isTouchMode()) return;
+    if (!isTouchMode()) {
+      const b = (ev.target as HTMLElement).closest<HTMLElement>(".popup-back-ref");
+      if (b) openReplyTree(Number(b.getAttribute("data-back-ref-target")), b.getBoundingClientRect());
+      return;
+    }
     openPopupChainFrom(ev.target as HTMLElement, nestedLevel);
   };
   const openPopupChainFrom = (t: HTMLElement, nestedLevel?: number) => {
@@ -9775,6 +9828,41 @@ export default function App() {
     const x = Math.max(8, Math.min(rect.left, window.innerWidth - popupWidth - 8));
     setAnchorPopup({ x, y: rect.bottom + 1, anchorTop: rect.top, responseIds: ids, z: allocatePopupZ() });
   };
+
+  // 複数にアンカーしているレスは、最初の相手を親とみなす。
+  const replyTreeParentOf = (no: number): number | undefined => {
+    const resp = responseItems.find((r) => r.id === no);
+    if (!resp) return undefined;
+    // <br> を空文字で消すと「>>2<br>2万円」が >>22 に化けるので、空白にする
+    const plain = decodeHtmlEntities(resp.text.replace(/<[^>]+>/g, " "));
+    for (const m of plain.matchAll(/>>?(\d+(?:[,、\-]\d+)*)/g)) {
+      for (const n of m[1].split(/[,、-]/).map(Number)) {
+        if (n < no && responseItems.some((r) => r.id === n)) return n;
+      }
+    }
+    return undefined;
+  };
+  const replyTreeOf = (focusNo: number) =>
+    buildReplyTree(focusNo, replyTreeParentOf, (no) => backRefMap.get(no) ?? [], isResponseDisplayHidden);
+  const openReplyTree = (focusNo: number, rect: { left: number; top: number; bottom: number }) => {
+    closeAllPopups();
+    if (replyTreeOf(focusNo).rows.length <= 1) {
+      setStatus(`>>${focusNo} には、つながりのあるレスがありません`);
+      return;
+    }
+    setTreePopup({ x: rect.left, anchorTop: rect.top, anchorBottom: rect.bottom, focusNo, z: allocatePopupZ() });
+  };
+  // 開いたときに起点のレスが見えるようにする (親が長いと下に隠れる)
+  useEffect(() => {
+    if (!treePopup) return;
+    const box = treePopupScrollRef.current;
+    const row = box?.querySelector<HTMLElement>(".reply-tree-focus");
+    if (!box || !row) return;
+    const over = row.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+    if (over > 0) box.scrollTop = row.getBoundingClientRect().top - box.getBoundingClientRect().top - 24;
+  }, [treePopup]);
+  // 番号だけで起点を持っているので、別のスレに移ったら閉じる
+  useEffect(() => { setTreePopup(null); }, [activeThreadUrl]);
 
   const renderPopupHeader = (resp: typeof responseItems[number]) => {
     // あぼーん指定のレスは、ポップアップでも本文欄と同じく中身を伏せる (「表示」で開いたものは出す)
@@ -15844,9 +15932,12 @@ export default function App() {
                         <span
                           className={`back-ref-trigger${hotResponseRedEnabled && displayBackRefMap.get(r.id)!.length >= hotResponseThreshold ? " hot" : ""}`}
                           onClick={(e) => {
-                            if (!isTouchMode()) return;
-                            e.stopPropagation();
                             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                            if (!isTouchMode()) {
+                              openReplyTree(r.id, rect);
+                              return;
+                            }
+                            e.stopPropagation();
                             setBackRefPopup({ x: rect.left, y: rect.top - 4, anchorTop: rect.top, anchorBottom: rect.bottom, responseIds: displayBackRefMap.get(r.id)!, z: allocatePopupZ() });
                           }}
                           onMouseEnter={(e) => {
@@ -17616,6 +17707,11 @@ export default function App() {
           )}
           <button onClick={() => void runResponseAction("quote")}>ここにレス</button>
           <button onClick={() => void runResponseAction("quote-with-name")}>名前付き引用</button>
+          <button className="response-menu-reply-tree" onClick={() => {
+            const { x, y, responseId } = responseMenu;
+            setResponseMenu(null);
+            openReplyTree(responseId, { left: x, top: y, bottom: y });
+          }}>返信ツリーを表示</button>
           {currentReadMarker === responseMenu.responseId ? (
             <button onClick={() => {
               setReadMarkerForThread(getBoardUrlFromThreadUrl(threadUrl), getThreadKeyFromThreadUrl(threadUrl), null);
@@ -18074,6 +18170,58 @@ export default function App() {
                   </div>
                 );
               })}
+            </div>
+          </div>
+        );
+      })()}
+      {treePopup && (() => {
+        const { rows, truncated } = replyTreeOf(treePopup.focusNo);
+        if (rows.length === 0) return null;
+        const { flipUp, maxHeight } = fitPopupVertically(treePopup.anchorBottom + 1, treePopup.anchorTop - 1, 560);
+        const width = Math.min(760, window.innerWidth - 24);
+        const left = Math.max(8, Math.min(treePopup.x, window.innerWidth - width - 8));
+        const posStyle = flipUp
+          ? { left, width, bottom: window.innerHeight - treePopup.anchorTop + 1, maxHeight }
+          : { left, width, top: treePopup.anchorBottom + 1, maxHeight };
+        return (
+          <div
+            className="anchor-popup reply-tree-popup"
+            data-popup-z={treePopup.z}
+            style={{ ...posStyle, zIndex: treePopup.z, '--fs-delta': `${responsesFontSize - 12}px` } as unknown as React.CSSProperties}
+            onMouseEnter={(ev) => {
+              if (isTouchMode()) return;
+              // 本文のホバーで出たポップアップから外れてここへ入ると、本文側は「ポップアップへ
+              // 移った」とみなして閉じない。残らないように、ツリー以外をここで畳む。
+              if (popupZOf(ev.relatedTarget as HTMLElement | null) !== null) return;
+              setAnchorPopup(null);
+              setBackRefPopup(null);
+              setNestedPopups([]);
+              setIdPopup(null);
+            }}
+            onMouseOver={(ev) => handlePopupChainOver(ev)}
+            onMouseOut={(ev) => handlePopupChainOut(ev)}
+            onClick={(ev) => handlePopupChainClick(ev)}
+            onMouseMove={handlePopupImageHover}
+          >
+            <div className="anchor-popup-scroll" ref={treePopupScrollRef}>
+              {touchMode && renderPopupTouchBar()}
+              {rows.map(({ no, depth, focus }) => {
+                const resp = responseItems.find((r) => r.id === no);
+                if (!resp) return null;
+                return (
+                  <div
+                    key={no}
+                    className={`reply-tree-row${depth > 0 ? " reply-tree-child" : ""}${focus ? " reply-tree-focus" : ""}`}
+                    data-tree-no={no}
+                    data-tree-depth={depth}
+                    style={{ marginLeft: depth * 18 }}
+                  >
+                    {renderPopupHeader(resp)}
+                    {renderPopupBody(resp)}
+                  </div>
+                );
+              })}
+              {truncated && <div className="reply-tree-note">{REPLY_TREE_MAX_ROWS}件を超えたため、残りは省略しました</div>}
             </div>
           </div>
         );
@@ -19111,7 +19259,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>241項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>242項目</span></div>
               </fieldset>
               </>)}
             </div>
