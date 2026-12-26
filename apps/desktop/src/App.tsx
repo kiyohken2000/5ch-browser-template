@@ -1089,6 +1089,10 @@ const clampMenuPosition = (x: number, y: number, width: number, height: number) 
   x: clamp(x, MENU_EDGE_PADDING, Math.max(MENU_EDGE_PADDING, window.innerWidth - width - MENU_EDGE_PADDING)),
   y: clamp(y, MENU_EDGE_PADDING, Math.max(MENU_EDGE_PADDING, window.innerHeight - height - MENU_EDGE_PADDING)),
 });
+const clampFloatingPosition = (x: number, y: number, w: number, h: number) => ({
+  x: clamp(x, 0, Math.max(0, window.innerWidth - w)),
+  y: clamp(y, 0, Math.max(0, window.innerHeight - h)),
+});
 // メニューを実測サイズで再クランプ — clampMenuPosition に渡す推定サイズより実際が
 // 大きいと下端・右端が画面外に出て見切れるため、マウント直後に実寸で測り直して寄せる。
 function useMenuReclamp<T extends { x: number; y: number }>(
@@ -3424,10 +3428,7 @@ export default function App() {
       if (v) {
         const p = JSON.parse(v);
         if (typeof p?.x === "number" && typeof p?.y === "number") {
-          // 解像度やウィンドウサイズが変わってもヘッダーを掴めるように、画面内へ補正して復元する
-          const maxX = Math.max(0, window.innerWidth - 160);
-          const maxY = Math.max(0, window.innerHeight - 32);
-          return { x: Math.min(Math.max(0, p.x), maxX), y: Math.min(Math.max(0, p.y), maxY) };
+          return clampFloatingPosition(p.x, p.y, newThreadDialogSize.w, newThreadDialogSize.h);
         }
       }
     } catch { /* ignore */ }
@@ -3435,6 +3436,10 @@ export default function App() {
   });
   const newThreadPanelRef = useRef<HTMLDivElement>(null);
   const newThreadDragRef = useRef<{ startX: number; startY: number; startPosX: number; startPosY: number; last: { x: number; y: number } | null } | null>(null);
+  const clampNewThreadPosition = (x: number, y: number, w?: number, h?: number) => {
+    const el = document.querySelector<HTMLElement>(".new-thread-window");
+    return clampFloatingPosition(x, y, w ?? el?.offsetWidth ?? newThreadDialogSize.w, h ?? el?.offsetHeight ?? newThreadDialogSize.h);
+  };
   const newThreadNameEditedRef = useRef(false);
   const [postHistory, setPostHistory] = useState<{ time: string; threadUrl: string; body: string; ok: boolean }[]>([]);
   const [postHistoryOpen, setPostHistoryOpen] = useState(false);
@@ -3807,7 +3812,7 @@ export default function App() {
   const [ngPanelOpen, setNgPanelOpen] = useState(false);
   // ヘッダを掴んで動かせるパネル。書き込みウィンドウと同じ操作感にする
   const [panelPositions, setPanelPositions] = useState<Partial<Record<DraggablePanelKey, { x: number; y: number }>>>({});
-  const panelDragRef = useRef<{ key: DraggablePanelKey; startX: number; startY: number; startPosX: number; startPosY: number } | null>(null);
+  const panelDragRef = useRef<{ key: DraggablePanelKey; startX: number; startY: number; startPosX: number; startPosY: number; w: number; h: number } | null>(null);
   // 動かしていないパネルは CSS の既定位置 (left/bottom) のままにする
   const panelPosStyle = (key: DraggablePanelKey): CSSProperties => {
     const pos = panelPositions[key];
@@ -3819,7 +3824,7 @@ export default function App() {
     if ((e.target as HTMLElement).closest("button, input, select, textarea")) return;
     e.preventDefault();
     const rect = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
-    panelDragRef.current = { key, startX: e.clientX, startY: e.clientY, startPosX: rect.left, startPosY: rect.top };
+    panelDragRef.current = { key, startX: e.clientX, startY: e.clientY, startPosX: rect.left, startPosY: rect.top, w: rect.width, h: rect.height };
     setPanelPositions((prev) => (prev[key] ? prev : { ...prev, [key]: { x: rect.left, y: rect.top } }));
     document.body.style.userSelect = "none";
     document.body.style.cursor = "move";
@@ -4539,6 +4544,10 @@ export default function App() {
   const [composeDockPx, setComposeDockPx] = useState(DEFAULT_COMPOSE_DOCK_PX);
   const composeDragRef = useRef<{ startX: number; startY: number; startPosX: number; startPosY: number } | null>(null);
   const composeResizeRef = useRef<{ startX: number; startY: number; startW: number; startH: number; startPosX: number; startPosY: number; edge: string } | null>(null);
+  const clampComposePosition = (x: number, y: number, w?: number, h?: number) => {
+    const el = document.querySelector<HTMLElement>(".compose-window:not(.compose-docked)");
+    return clampFloatingPosition(x, y, w ?? el?.offsetWidth ?? 560, h ?? el?.offsetHeight ?? 240);
+  };
   const [boardPanePx, setBoardPanePx] = useState(DEFAULT_BOARD_PANE_PX);
   const [threadPanePx, setThreadPanePx] = useState(DEFAULT_THREAD_PANE_PX);
   const [responseTopRatio, setResponseTopRatio] = useState(DEFAULT_RESPONSE_TOP_RATIO);
@@ -4697,6 +4706,10 @@ export default function App() {
   const [emojiPickerPos, setEmojiPickerPos] = useState<{ x: number; y: number } | null>(null);
   const emojiPickerDragRef = useRef<{ startX: number; startY: number; startPosX: number; startPosY: number } | null>(null);
   const composeBodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const clampEmojiPickerPosition = (x: number, y: number) => {
+    const el = document.querySelector<HTMLElement>(".emoji-picker-window");
+    return clampFloatingPosition(x, y, el?.offsetWidth ?? 360, el?.offsetHeight ?? 400);
+  };
 
   const insertEmojiAtCursor = (
     textareaRef: RefObject<HTMLTextAreaElement>,
@@ -10344,6 +10357,7 @@ export default function App() {
       setComposeSage(composeSageDefault);
     }
     setComposeOpen(true);
+    setComposePos((p) => (p ? clampComposePosition(p.x, p.y, composeSize?.w, composeSize?.h) : p));
     // ドッキングした書き込み欄はレス表示ペインの中にあるので、畳んだままだと
     // 開いても出てこない。
     if (composeDocked) setResponsePaneHidden(false);
@@ -11278,14 +11292,9 @@ export default function App() {
         if (typeof parsed.tabRows === "number") setTabRows(clamp(Math.round(parsed.tabRows), MIN_TAB_ROWS, MAX_TAB_ROWS));
         if (parsed.composeSize && typeof parsed.composeSize.w === "number" && typeof parsed.composeSize.h === "number") setComposeSize(parsed.composeSize);
         if (parsed.composePos && typeof parsed.composePos.x === "number" && typeof parsed.composePos.y === "number") {
-          // 解像度やウィンドウサイズが変わってもヘッダーを掴めるように、画面内へ補正して復元する
           const cw = typeof parsed.composeSize?.w === "number" ? parsed.composeSize.w : 560;
-          const maxX = Math.max(0, window.innerWidth - Math.min(cw, 160));
-          const maxY = Math.max(0, window.innerHeight - 32);
-          setComposePos({
-            x: Math.min(Math.max(0, parsed.composePos.x), maxX),
-            y: Math.min(Math.max(0, parsed.composePos.y), maxY),
-          });
+          const ch = typeof parsed.composeSize?.h === "number" ? parsed.composeSize.h : 240;
+          setComposePos(clampComposePosition(parsed.composePos.x, parsed.composePos.y, cw, ch));
         }
         if (parsed.threadColVisible && typeof parsed.threadColVisible === "object") setThreadColVisible((prev) => ({ ...prev, ...parsed.threadColVisible }));
         if (Array.isArray(parsed.threadColOrder)) setThreadColOrder(normalizeThreadColOrder(parsed.threadColOrder));
@@ -11945,18 +11954,18 @@ export default function App() {
     const onPointerMove = (event: MouseEvent) => {
       const cdrag = composeDragRef.current;
       if (cdrag) {
-        setComposePos({
-          x: cdrag.startPosX + (event.clientX - cdrag.startX),
-          y: cdrag.startPosY + (event.clientY - cdrag.startY),
-        });
+        setComposePos(clampComposePosition(
+          cdrag.startPosX + (event.clientX - cdrag.startX),
+          cdrag.startPosY + (event.clientY - cdrag.startY),
+        ));
         return;
       }
       const ntdrag = newThreadDragRef.current;
       if (ntdrag) {
-        const pos = {
-          x: ntdrag.startPosX + (event.clientX - ntdrag.startX),
-          y: ntdrag.startPosY + (event.clientY - ntdrag.startY),
-        };
+        const pos = clampNewThreadPosition(
+          ntdrag.startPosX + (event.clientX - ntdrag.startX),
+          ntdrag.startPosY + (event.clientY - ntdrag.startY),
+        );
         // mousemove ごとに localStorage へ書くと重いので、位置は覚えておいて mouseup で保存する
         ntdrag.last = pos;
         setNewThreadDialogPos(pos);
@@ -11964,18 +11973,20 @@ export default function App() {
       }
       const edrag = emojiPickerDragRef.current;
       if (edrag) {
-        setEmojiPickerPos({
-          x: edrag.startPosX + (event.clientX - edrag.startX),
-          y: edrag.startPosY + (event.clientY - edrag.startY),
-        });
+        setEmojiPickerPos(clampEmojiPickerPosition(
+          edrag.startPosX + (event.clientX - edrag.startX),
+          edrag.startPosY + (event.clientY - edrag.startY),
+        ));
         return;
       }
       const pdrag = panelDragRef.current;
       if (pdrag) {
-        const pos = {
-          x: pdrag.startPosX + (event.clientX - pdrag.startX),
-          y: pdrag.startPosY + (event.clientY - pdrag.startY),
-        };
+        const pos = clampFloatingPosition(
+          pdrag.startPosX + (event.clientX - pdrag.startX),
+          pdrag.startPosY + (event.clientY - pdrag.startY),
+          pdrag.w,
+          pdrag.h,
+        );
         setPanelPositions((prev) => ({ ...prev, [pdrag.key]: pos }));
         return;
       }
@@ -12001,7 +12012,7 @@ export default function App() {
           newY = cresize.startPosY + (cresize.startH - newH);
         }
         setComposeSize({ w: newW, h: newH });
-        setComposePos({ x: newX, y: newY });
+        setComposePos(clampComposePosition(newX, newY, newW, newH));
         return;
       }
       const drag = resizeDragRef.current;
@@ -12080,6 +12091,7 @@ export default function App() {
         composeDragRef.current = null;
         document.body.style.userSelect = "";
         document.body.style.cursor = "";
+        setComposePos((p) => (p ? clampComposePosition(p.x, p.y) : p));
         return;
       }
       if (newThreadDragRef.current) {
@@ -12088,7 +12100,9 @@ export default function App() {
         document.body.style.userSelect = "";
         document.body.style.cursor = "";
         if (last) {
-          try { localStorage.setItem(NEW_THREAD_POS_KEY, JSON.stringify(last)); } catch { /* ignore */ }
+          const p = clampNewThreadPosition(last.x, last.y);
+          setNewThreadDialogPos(p);
+          try { localStorage.setItem(NEW_THREAD_POS_KEY, JSON.stringify(p)); } catch { /* ignore */ }
         }
         return;
       }
@@ -12096,6 +12110,7 @@ export default function App() {
         emojiPickerDragRef.current = null;
         document.body.style.userSelect = "";
         document.body.style.cursor = "";
+        setEmojiPickerPos((p) => (p ? clampEmojiPickerPosition(p.x, p.y) : p));
         return;
       }
       if (panelDragRef.current) {
@@ -12108,6 +12123,7 @@ export default function App() {
         composeResizeRef.current = null;
         document.body.style.userSelect = "";
         document.body.style.cursor = "";
+        setComposePos((p) => (p ? clampComposePosition(p.x, p.y) : p));
         return;
       }
       if (!resizeDragRef.current) return;
@@ -12150,6 +12166,26 @@ export default function App() {
     };
     window.addEventListener("resize", onResize);
 
+    const onViewportResize = () => {
+      if (window.innerWidth <= 0 || window.innerHeight <= 0) return;
+      setComposePos((p) => {
+        if (!p) return p;
+        const c = clampComposePosition(p.x, p.y);
+        return c.x === p.x && c.y === p.y ? p : c;
+      });
+      setNewThreadDialogPos((p) => {
+        if (!p) return p;
+        const c = clampNewThreadPosition(p.x, p.y);
+        return c.x === p.x && c.y === p.y ? p : c;
+      });
+      setEmojiPickerPos((p) => {
+        if (!p) return p;
+        const c = clampEmojiPickerPosition(p.x, p.y);
+        return c.x === p.x && c.y === p.y ? p : c;
+      });
+    };
+    window.addEventListener("resize", onViewportResize);
+
     return () => {
       closeHoverPreview();
       window.removeEventListener("pointermove", onPointerMove);
@@ -12157,6 +12193,7 @@ export default function App() {
       window.removeEventListener("pointercancel", onPointerUp);
       window.removeEventListener("wheel", onWheel as EventListener);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("resize", onViewportResize);
       clearTimeout(resizeTimer);
     };
   }, [paneLayoutMode]);
@@ -19670,6 +19707,7 @@ export default function App() {
             const w = el.offsetWidth, h = el.offsetHeight;
             if (w !== newThreadDialogSize.w || h !== newThreadDialogSize.h) {
               setNewThreadDialogSize({ w, h });
+              setNewThreadDialogPos((p) => (p ? clampNewThreadPosition(p.x, p.y, w, h) : p));
               try { localStorage.setItem(NEW_THREAD_SIZE_KEY, JSON.stringify({ w, h })); } catch { /* ignore */ }
             }
           }}
