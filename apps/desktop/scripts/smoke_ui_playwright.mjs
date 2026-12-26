@@ -1223,6 +1223,26 @@ try {
   );
   console.log("smoke-ui: ng panel drag ok");
 
+  // 画面の外まで引いても端で止まり、ウィンドウを縮めても画面内に残る
+  {
+    const vp = page.viewportSize();
+    const head = await (await page.$(".ng-panel .ng-panel-drag-header")).boundingBox();
+    await page.mouse.move(head.x + 12, head.y + head.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(vp.width + 800, head.y + head.height / 2, { steps: 5 });
+    await page.mouse.up();
+    const readRight = () => page.$eval(".ng-panel", (el) => el.getBoundingClientRect().right);
+    const rightAfterDrag = await readRight();
+    assert(Math.abs(rightAfterDrag - vp.width) <= 1, `NG panel should stop at the window edge, right=${rightAfterDrag} of ${vp.width}`);
+    await page.setViewportSize({ width: vp.width - 200, height: vp.height });
+    await new Promise((r) => setTimeout(r, 200));
+    const rightAfterShrink = await readRight();
+    assert(rightAfterShrink <= vp.width - 200 + 1, `NG panel should stay inside a shrunken window, right=${rightAfterShrink} of ${vp.width - 200}`);
+    await page.setViewportSize(vp);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  console.log("smoke-ui: ng panel stays inside the window ok");
+
   // close NG panel
   await page.click(".ng-panel-header button:has-text('閉じる')");
   const ngPanelAfterClose = await page.$(".ng-panel");
@@ -1665,6 +1685,51 @@ try {
     `compose window should reopen at the dragged position, got ${JSON.stringify(reopenedBox)} expected ${JSON.stringify(draggedBox)}`,
   );
   console.log("smoke-ui: compose window position kept on reopen ok");
+
+  // 端を画面の外まで引いても、大きさは画面の端で止まり、反対側の端は動かない
+  {
+    const vp = page.viewportSize();
+    const readBox = () => page.$eval(".compose-window", (el) => {
+      const r = el.getBoundingClientRect();
+      return { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    });
+    for (const [edge, side, opposite, limit, tx, ty] of [
+      ["r", "r", "l", vp.width, vp.width + 400, null],
+      ["b", "b", "t", vp.height, null, vp.height + 400],
+      ["l", "l", "r", 0, -400, null],
+      ["t", "t", "b", 0, null, -400],
+    ]) {
+      const before = await readBox();
+      const grip = await (await page.$(`.compose-resize-${edge}`)).boundingBox();
+      // 角のつまみと重ならないよう、辺の中央を掴む
+      const gx = grip.x + grip.width / 2;
+      const gy = grip.y + grip.height / 2;
+      await page.mouse.move(gx, gy);
+      await page.mouse.down();
+      await page.mouse.move(tx ?? gx, ty ?? gy, { steps: 5 });
+      await page.mouse.up();
+      const after = await readBox();
+      assert(
+        Math.abs(after[side] - limit) <= 1 && Math.abs(after[opposite] - before[opposite]) <= 1,
+        `resizing the ${edge} edge past the window should stop at ${limit} and keep ${opposite}, got ${JSON.stringify({ before, after })}`,
+      );
+    }
+    // 後の検査はこの節でずらした位置を前提にしているので、元の位置へ戻しておく
+    await page.click('.compose-header button[title="サイズと位置をリセット"]');
+    const head = await (await page.$(".compose-header")).boundingBox();
+    const hx = head.x + head.width / 2;
+    const hy = head.y + head.height / 2;
+    await page.mouse.move(hx, hy);
+    await page.mouse.down();
+    await page.mouse.move(hx - 60, hy - 40, { steps: 5 });
+    await page.mouse.up();
+    const restored = await readBox();
+    assert(
+      Math.abs(restored.l - draggedBox.left) <= 1 && Math.abs(restored.t - draggedBox.top) <= 1,
+      `compose window should be back at the dragged position, got ${JSON.stringify(restored)}`,
+    );
+  }
+  console.log("smoke-ui: compose resize stops at the window edge ok");
 
   await page.click(".compose-header button:has-text('閉じる')");
   console.log("smoke-ui: draggable compose ok");

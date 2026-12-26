@@ -3810,8 +3810,9 @@ export default function App() {
   const [categoryAddColor, setCategoryAddColor] = useState<string>("yellow");
   const [threadCategoryFilter, setThreadCategoryFilter] = useState<string | null>(null);
   const [ngPanelOpen, setNgPanelOpen] = useState(false);
-  // ヘッダを掴んで動かせるパネル。書き込みウィンドウと同じ操作感にする
-  const [panelPositions, setPanelPositions] = useState<Partial<Record<DraggablePanelKey, { x: number; y: number }>>>({});
+  // ヘッダを掴んで動かせるパネル。書き込みウィンドウと同じ操作感にする。
+  // 掴んだときの大きさも持っておき、閉じているパネルもウィンドウの縮小に合わせて寄せられるようにする
+  const [panelPositions, setPanelPositions] = useState<Partial<Record<DraggablePanelKey, { x: number; y: number; w: number; h: number }>>>({});
   const panelDragRef = useRef<{ key: DraggablePanelKey; startX: number; startY: number; startPosX: number; startPosY: number; w: number; h: number } | null>(null);
   // 動かしていないパネルは CSS の既定位置 (left/bottom) のままにする
   const panelPosStyle = (key: DraggablePanelKey): CSSProperties => {
@@ -3825,7 +3826,7 @@ export default function App() {
     e.preventDefault();
     const rect = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
     panelDragRef.current = { key, startX: e.clientX, startY: e.clientY, startPosX: rect.left, startPosY: rect.top, w: rect.width, h: rect.height };
-    setPanelPositions((prev) => (prev[key] ? prev : { ...prev, [key]: { x: rect.left, y: rect.top } }));
+    setPanelPositions((prev) => ({ ...prev, [key]: { x: rect.left, y: rect.top, w: rect.width, h: rect.height } }));
     document.body.style.userSelect = "none";
     document.body.style.cursor = "move";
   };
@@ -11987,7 +11988,7 @@ export default function App() {
           pdrag.w,
           pdrag.h,
         );
-        setPanelPositions((prev) => ({ ...prev, [pdrag.key]: pos }));
+        setPanelPositions((prev) => ({ ...prev, [pdrag.key]: { ...pos, w: pdrag.w, h: pdrag.h } }));
         return;
       }
       const cresize = composeResizeRef.current;
@@ -12001,14 +12002,16 @@ export default function App() {
         let newH = cresize.startH;
         let newX = cresize.startPosX;
         let newY = cresize.startPosY;
-        if (e.includes("r")) newW = Math.max(minW, cresize.startW + dx);
+        // 大きさは画面の端までで止める。位置だけを画面内へ寄せると、カーソルが
+        // ウィンドウの外へ出たときに、掴んでいない反対側の端まで動いてしまう。
+        if (e.includes("r")) newW = Math.max(minW, Math.min(cresize.startW + dx, window.innerWidth - cresize.startPosX));
         if (e.includes("l")) {
-          newW = Math.max(minW, cresize.startW - dx);
+          newW = Math.max(minW, Math.min(cresize.startW - dx, cresize.startPosX + cresize.startW));
           newX = cresize.startPosX + (cresize.startW - newW);
         }
-        if (e.includes("b")) newH = Math.max(minH, cresize.startH + dy);
+        if (e.includes("b")) newH = Math.max(minH, Math.min(cresize.startH + dy, window.innerHeight - cresize.startPosY));
         if (e.includes("t")) {
-          newH = Math.max(minH, cresize.startH - dy);
+          newH = Math.max(minH, Math.min(cresize.startH - dy, cresize.startPosY + cresize.startH));
           newY = cresize.startPosY + (cresize.startH - newH);
         }
         setComposeSize({ w: newW, h: newH });
@@ -12182,6 +12185,16 @@ export default function App() {
         if (!p) return p;
         const c = clampEmojiPickerPosition(p.x, p.y);
         return c.x === p.x && c.y === p.y ? p : c;
+      });
+      setPanelPositions((prev) => {
+        let next = prev;
+        for (const key of Object.keys(prev) as DraggablePanelKey[]) {
+          const p = prev[key];
+          if (!p) continue;
+          const c = clampFloatingPosition(p.x, p.y, p.w, p.h);
+          if (c.x !== p.x || c.y !== p.y) next = { ...next, [key]: { ...p, ...c } };
+        }
+        return next;
       });
     };
     window.addEventListener("resize", onViewportResize);
@@ -19296,7 +19309,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>242項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>244項目</span></div>
               </fieldset>
               </>)}
             </div>
