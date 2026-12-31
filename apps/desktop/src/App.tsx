@@ -19309,7 +19309,7 @@ export default function App() {
               <fieldset>
                 <legend>情報</legend>
                 <div className="settings-row"><span>バージョン</span><span>{currentVersion}</span></div>
-                <div className="settings-row"><span>スモークテスト</span><span>244項目</span></div>
+                <div className="settings-row"><span>スモークテスト</span><span>245項目</span></div>
               </fieldset>
               </>)}
             </div>

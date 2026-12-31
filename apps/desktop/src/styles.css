@@ -2084,6 +2084,12 @@ pre {
   font-size: inherit;
 }
 
+/* 幅が狭いとボタン列が 2 段に折り返す。浮かせた窓を最小の高さまで縮めても
+   ボタンが枠の下へはみ出さないよう、本文のほうを縮める。 */
+.compose-window:not(.compose-docked) .compose-body {
+  min-height: 36px;
+}
+
 .compose-meta {
   font-size: 10px;
   color: var(--sub);

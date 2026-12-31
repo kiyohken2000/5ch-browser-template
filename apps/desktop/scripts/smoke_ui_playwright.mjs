@@ -1714,6 +1714,24 @@ try {
         `resizing the ${edge} edge past the window should stop at ${limit} and keep ${opposite}, got ${JSON.stringify({ before, after })}`,
       );
     }
+    // 最小の大きさまで縮めても、2 段に折り返したボタンが枠の下へはみ出さない
+    {
+      const grip = await (await page.$(".compose-resize-rb")).boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(5, 5, { steps: 5 });
+      await page.mouse.up();
+      const fit = await page.$eval(".compose-window", (el) => {
+        const r = el.getBoundingClientRect();
+        const bottoms = [...el.querySelectorAll(".compose-actions button")].map((b) => b.getBoundingClientRect().bottom);
+        return { w: r.width, h: r.height, bottom: r.bottom, buttonsBottom: Math.max(...bottoms) };
+      });
+      assert(
+        Math.abs(fit.w - 420) <= 1 && Math.abs(fit.h - 240) <= 1 && fit.buttonsBottom <= fit.bottom,
+        `compose buttons should stay inside the window at its minimum size, got ${JSON.stringify(fit)}`,
+      );
+      console.log("smoke-ui: compose buttons fit at minimum size ok");
+    }
     // 後の検査はこの節でずらした位置を前提にしているので、元の位置へ戻しておく
     await page.click('.compose-header button[title="サイズと位置をリセット"]');
     const head = await (await page.$(".compose-header")).boundingBox();
